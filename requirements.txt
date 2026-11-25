@@ -19,5 +19,11 @@ gspread
 # Googleサービスアカウント認証用ライブラリ
 google-auth
 
+# StreamlitアプリのPostgreSQL保存先（Google Sheetsへフォールバックしない）
+psycopg[binary]>=3.2,<4
+
 
 groq
+
+# 既存の統合埋め込みRecords APIと移行調査に使用
+pinecone>=10.0.0,<11

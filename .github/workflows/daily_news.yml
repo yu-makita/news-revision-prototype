@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Dry run (スプレッドシートへの保存をスキップ)'
+        description: 'Dry run (PostgreSQLへの保存をスキップ)'
         type: boolean
         required: false
         default: false
@@ -37,11 +37,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Set up Google Service Account Credentials
+      - name: Set up PostgreSQL CA certificate
+        if: ${{ inputs.dry_run != true }}
         env:
-          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+          SUPABASE_DB_CA_CERT: ${{ secrets.SUPABASE_DB_CA_CERT }}
         run: |
-          python -c "import os, pathlib; pathlib.Path('google_credentials.json').write_text(os.environ['GOOGLE_CREDENTIALS_JSON'], encoding='utf-8')"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          certificate = os.environ.get('SUPABASE_DB_CA_CERT', '')
+          if not certificate.strip():
+              raise SystemExit('Supabase CA certificate secret is missing')
+          path = Path(os.environ['RUNNER_TEMP']) / 'supabase-db-ca.crt'
+          path.write_text(certificate, encoding='utf-8')
+          path.chmod(0o600)
+          PY
 
       - name: Run Daily News Batch
         env:
@@ -49,17 +59,26 @@ jobs:
           LLM_PROVIDER: ${{ vars.LLM_PROVIDER || secrets.LLM_PROVIDER || 'gemini' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || secrets.GEMINI_MODEL || 'gemini-3.5-flash' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PGHOST: ${{ secrets.PGHOST }}
+          PGPORT: ${{ secrets.PGPORT }}
+          PGDATABASE: ${{ secrets.PGDATABASE }}
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-db-ca.crt
+          BATCH_DRY_RUN: ${{ inputs.dry_run }}
+          BATCH_DATE: ${{ inputs.batch_date }}
         run: |
-          ARGS=""
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            ARGS="$ARGS --dry-run"
+          ARGS=()
+          if [ "$BATCH_DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
           fi
-          if [ -n "${{ inputs.batch_date }}" ]; then
-            ARGS="$ARGS --batch-date ${{ inputs.batch_date }}"
+          if [ -n "$BATCH_DATE" ]; then
+            ARGS+=(--batch-date "$BATCH_DATE")
           fi
-          python daily_news_batch.py $ARGS
+          python daily_news_batch.py "${ARGS[@]}"
 
-      - name: Cleanup credentials
+      - name: Cleanup PostgreSQL CA certificate
         if: always()
         run: |
-          rm -f google_credentials.json
+          rm -f "$RUNNER_TEMP/supabase-db-ca.crt"

@@ -4,6 +4,10 @@ from pages.register_page import show_register_page
 from pages.home_page import show_home_page
 from pages.edit_profile_page import show_edit_profile_page
 from pages.avatar_page import show_avatar_page
+from pages.mode_selection_page import show_mode_selection_page
+from pages.dialogue_page import show_dialogue_page
+from pages.value_review import render_common_value_review
+from pages.correction_ui import render_correction_editor
 
 
 # ==========================================
@@ -73,6 +77,8 @@ if "recommendation_result" not in st.session_state:
 if "avatar_mode" not in st.session_state:
     st.session_state.avatar_mode = False
 
+if "app_mode" not in st.session_state:
+    st.session_state.app_mode = None
 
 # ==========================================
 # アプリタイトル
@@ -102,15 +108,33 @@ if st.session_state.user_id is None:
 
 # ログイン済み
 else:
+    # 保存後の画面遷移による再実行でも、本人に完了通知を一度だけ表示する。
+    save_notice = st.session_state.pop("save_completion_notice", None)
+    if save_notice and save_notice["user_id"] == st.session_state.user_id:
+        st.success(save_notice["message"])
 
-    # 登録情報変更画面
-    if st.session_state.edit_profile:
-        show_edit_profile_page()
+    render_correction_editor(st.session_state.user_id)
+    render_common_value_review(st.session_state.user_id, st.session_state.get("value_review_completed_key"))
 
-    # 分身AI画面
-    elif st.session_state.avatar_mode:
-        show_avatar_page()
+    # モード未選択
+    if st.session_state.app_mode is None:
+        show_mode_selection_page()
 
-    # ホーム画面
-    else:
-        show_home_page()
+    # ニュース推薦・意見訂正モード
+    elif st.session_state.app_mode == "news":
+
+        # 登録情報変更画面
+        if st.session_state.edit_profile:
+            show_edit_profile_page()
+
+        # 分身AIによる意見予測・訂正画面
+        elif st.session_state.avatar_mode:
+            show_avatar_page()
+
+        # ニュース推薦ホーム画面
+        else:
+            show_home_page()
+
+    # 分身AI同士の対話モード
+    elif st.session_state.app_mode == "dialogue":
+        show_dialogue_page()

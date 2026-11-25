@@ -12,14 +12,13 @@ GROQ_MODEL = os.getenv(
 )
 
 
-# ==========================================
 # Groq APIを使ってLLMを呼び出す関数
-# ==========================================
 def call_llm(
     prompt: str,
     json_mode: bool = False,
     temperature: float = 0.3,
     max_completion_tokens: int = 800,
+    json_schema: dict | None = None,
 ) -> str:
 
     api_key = os.getenv(
@@ -36,6 +35,13 @@ def call_llm(
     )
 
 
+    # SDKがJSON Schemaの指定を受け取れるか、通信前に確認する。
+    if json_schema is not None:
+        import inspect
+
+        if "response_format" not in inspect.signature(client.chat.completions.create).parameters:
+            raise RuntimeError("Groq SDKがStructured Outputsに対応していません。groqを更新してください。")
+
     # ==========================================
     # APIに渡す設定を作成
     # ==========================================
@@ -48,15 +54,27 @@ def call_llm(
             }
         ],
         "temperature": temperature,
-        "reasoning_effort": "none",
         "max_completion_tokens": max_completion_tokens,
     }
 
 
+    # noneを受け付ける既存のQwenモデルだけに指定する。
+    if GROQ_MODEL == "qwen/qwen3.8-27b":
+        request_params["reasoning_effort"] = "none"
+
     # ==========================================
     # JSON形式が必要な場合
     # ==========================================
-    if json_mode:
+    if json_schema is not None:
+        request_params["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "dialogue_analysis",
+                "strict": True,
+                "schema": json_schema,
+            },
+        }
+    elif json_mode:
         request_params["response_format"] = {
             "type": "json_object"
         }
@@ -67,7 +85,21 @@ def call_llm(
 
     api_start = time.perf_counter()
 
-    response = client.chat.completions.create(**request_params)
+    try:
+        response = client.chat.completions.create(**request_params)
+    except Exception as e:
+        if json_schema is not None:
+            raise RuntimeError(
+                f"Groqの構造化出力に失敗しました（モデル: {GROQ_MODEL}）。"
+                "モデルのJSON Schema対応とAPIのエラー内容を確認してください。"
+                f" 詳細: {e}"
+            ) from e
+        raise
+
+    if json_schema is not None and (
+        not response.choices or response.choices[0].finish_reason != "stop"
+    ):
+        raise RuntimeError("Groqの応答が正常に完了していません。出力上限などを確認してください。")
 
     print(
         f"【Groq】API呼び出し実時間："
@@ -77,9 +109,9 @@ def call_llm(
     usage = response.usage
 
     print(f"【Groq】モデル：{GROQ_MODEL}")
-    print(f"【Groq】入力トークン：{usage.prompt_tokens}")
-    print(f"【Groq】出力トークン：{usage.completion_tokens}")
-    print(f"【Groq】合計トークン：{usage.total_tokens}")
+    print(f"【Groq】入力トークン：{getattr(usage, 'prompt_tokens', None)}")
+    print(f"【Groq】出力トークン：{getattr(usage, 'completion_tokens', None)}")
+    print(f"【Groq】合計トークン：{getattr(usage, 'total_tokens', None)}")
 
     # Groq側の処理時間を確認する
     timings = getattr(usage, "prompt_time", None)

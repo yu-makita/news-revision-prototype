@@ -1,0 +1,2 @@
+# pgvectorのGemini Embedding用。PyTorch・sentence-transformersは不要。
+google-genai>=2.25,<3

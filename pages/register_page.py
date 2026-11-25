@@ -1,6 +1,7 @@
 import streamlit as st
+import uuid
 
-from database import save_user, generate_user_id
+from database import register_user
 from user_form import show_user_registration_form
 
 
@@ -29,13 +30,13 @@ def show_register_page():
             use_container_width=True,
         ):
             # 新しい参加者IDを発行
-            new_user_id = generate_user_id()
-
-            # Googleスプレッドシートに保存
-            save_user(
-                new_user_id,
-                user_profile,
-            )
+            if (st.session_state.get("pending_registration_profile") != user_profile
+                    or not st.session_state.get("pending_registration_request")):
+                st.session_state.pending_registration_profile = user_profile
+                st.session_state.pending_registration_request = uuid.uuid4().hex
+            new_user_id = register_user(user_profile, st.session_state.pending_registration_request)
+            st.session_state.pop("pending_registration_profile", None)
+            st.session_state.pop("pending_registration_request", None)
 
             # ログイン状態にする
             st.session_state.user_id = new_user_id

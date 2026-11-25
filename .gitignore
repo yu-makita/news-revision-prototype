@@ -14,3 +14,9 @@ __pycache__/
 Thumbs.db
 
 google_credentials.json
+
+# 個人情報を含むSheetsバックアップ・移行生成物（追跡しない）
+/local_backups/
+/migration_tools/integration/node_modules/
+/migration_tools/.env
+/migration_tools/.pgpass

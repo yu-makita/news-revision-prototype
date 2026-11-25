@@ -1,42 +1,33 @@
-import gspread
+"""既存の画面向けデータ契約を維持したPostgreSQL保存・参照。"""
 import json
 import uuid
-import streamlit as st
-import os
-from google.oauth2.service_account import Credentials
 from datetime import datetime
+from postgres_storage import PostgresDatabase, database_write
 
 
-SCOPES = [
-    "https://www.googleapis.com/auth/spreadsheets",
-    "https://www.googleapis.com/auth/drive",
-]
-
-# Googleスプレッドシートへの接続を再利用する関数
-@st.cache_resource
+# 旧呼出名を維持してPostgreSQLのデータ境界だけを返す関数
 def get_spreadsheet():
-
-    # ローカルに認証ファイルがある場合はそれを使う
-    if os.path.exists("google_credentials.json"):
-        credentials = Credentials.from_service_account_file(
-            "google_credentials.json",
-            scopes=SCOPES,
-        )
-
-    # Streamlit CloudではSecretsを使う
-    else:
-        credentials = Credentials.from_service_account_info(
-            dict(st.secrets["google_service_account"]),
-            scopes=SCOPES,
-        )
-
-    client = gspread.authorize(credentials)
-
-    spreadsheet = client.open("news_revision_database")
-
-    return spreadsheet
+    return PostgresDatabase()
 
 
+# ユーザーID発行と登録を同一トランザクションで実行する関数
+@database_write
+# 対象のデータ操作を実行する関数
+def register_user(user_profile, request_id=None):
+    backend = get_spreadsheet()
+    if isinstance(backend, PostgresDatabase) and request_id:
+        with backend.registration(request_id):
+            user_id = backend.registered_user(request_id) or generate_user_id()
+            save_user(user_id, user_profile)
+            return user_id
+    user_id = generate_user_id()
+    save_user(user_id, user_profile)
+    return user_id
+
+
+# ユーザーの登録情報を保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_user(user_id, user_profile):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
@@ -62,6 +53,7 @@ def save_user(user_id, user_profile):
 
     return user_id
 
+# ユーザーの登録有無を確認する関数
 def user_exists(user_id):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
@@ -71,6 +63,7 @@ def user_exists(user_id):
     # 1行目は "user_id" という見出し
     return user_id in user_ids[1:]
 
+# 新しいユーザーIDを生成する関数
 def generate_user_id():
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
@@ -94,6 +87,7 @@ def generate_user_id():
 
     return f"P{next_number:04d}"
 
+# ユーザーの登録情報を取得する関数
 def get_user(user_id):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
@@ -130,6 +124,9 @@ def get_user(user_id):
     return None
 
 
+# ユーザーの登録情報を更新する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def update_user(user_id, user_profile):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
@@ -171,6 +168,8 @@ def update_user(user_id, user_profile):
     return True
 
 # 1回の推薦で表示したニュース履歴を保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_news_history(
     user_id,
     news_list,
@@ -228,6 +227,8 @@ def generate_session_id():
     return f"S-{uuid.uuid4().hex[:8].upper()}"
 
 # 1回のニュース推薦に対するユーザーの選択結果を保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_session(
     session_id,
     user_id,
@@ -303,8 +304,12 @@ def get_selected_news_history(user_id):
     news_records = news_history_sheet.get_all_records()
 
     news_by_id = {}
+    news_by_session = {}
 
     for record in news_records:
+
+        if str(record.get("user_id", "")).strip().upper() != user_id.strip().upper():
+            continue
 
         news_id = str(
             record.get("news_id", "")
@@ -312,16 +317,15 @@ def get_selected_news_history(user_id):
 
         if news_id:
             news_by_id[news_id] = record
+            news_by_session[(record.get("session_id"), news_id)] = record
 
     # 選択履歴と記事情報を結合する
     history = []
 
     for selected in selected_records:
 
-        news = news_by_id.get(
-            selected["news_id"],
-            {},
-        )
+        news = news_by_session.get((selected["session_id"], selected["news_id"]),
+                                   news_by_id.get(selected["news_id"], {}))
 
         history.append({
             "news_id": selected["news_id"],
@@ -335,9 +339,11 @@ def get_selected_news_history(user_id):
 
     return history
 
-# ユーザーの意見選択・訂正履歴をGoogle Sheetsに保存する関数
+# ユーザーの意見選択・訂正履歴をPostgreSQLに保存する関数
 
-# 本人の最終回答と分身AIの予測結果をGoogle Sheetsに保存する関数
+# 本人の最終回答と分身AIの予測結果をPostgreSQLに保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_correction(
     session_id,
     user_id,
@@ -355,8 +361,22 @@ def save_correction(
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("corrections")
 
-    # 回答ごとに一意なIDを生成する
-    correction_id = str(uuid.uuid4())
+    # 同じユーザー・セッション・ニュースの再試行に同じIDを使用する。
+    correction_id = str(uuid.uuid5(
+        uuid.NAMESPACE_URL, f"news-correction:{user_id}:{session_id}:{news_id}"
+    ))
+    if correction_id in sheet.col_values(1):
+        expected = {
+            1: str(user_id), 2: str(session_id), 3: str(news_id),
+            8: "" if selected_opinion_id == "none" else str(selected_opinion_id),
+            9: "" if selected_opinion_id == "none" else selected_opinion_text,
+            10: correction_text.strip(), 11: ai_generated_opinion,
+            12: user_final_opinion, 13: ai_difference_reason, 14: user_final_difference_reason,
+        }
+        old = next(row for row in sheet.get_all_values()[1:] if row and row[0] == correction_id)
+        if any((old[column] if column < len(old) else "") != value for column, value in expected.items()):
+            raise ValueError("同じニュース回答IDで原本と異なる内容は保存できません。別の推薦セッションで回答してください。")
+        return correction_id
 
     # 回答日時を取得する
     created_at = datetime.now().isoformat(
@@ -410,7 +430,7 @@ def save_correction(
         prediction_matched,            # P
     ]
 
-    # Google Sheetsに1行追加する
+    # PostgreSQLに1行追加する
     sheet.append_row(
         row,
         value_input_option="RAW",
@@ -420,6 +440,8 @@ def save_correction(
 
 
 # 価値観・判断傾向の仮説に対する本人の評価・訂正を保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_value_feedback(
     correction_id,
     user_id,
@@ -434,11 +456,26 @@ def save_value_feedback(
     )
 
     rows = []
+    existing_records = sheet.get_all_records()
 
-    # 仮説ごとの評価をGoogle Sheetsの行データに変換する
+    # 仮説ごとの評価をPostgreSQLの行データに変換する
     for item in feedback_items:
 
-        feedback_id = str(uuid.uuid4())
+        feedback_id = str(uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"value-feedback:{user_id}:{correction_id}:{item['hypothesis_index']}",
+        ))
+        previous = next((row for row in existing_records
+            if str(row.get("feedback_id", "")) == feedback_id
+            or (str(row.get("user_id", "")) == user_id
+                and str(row.get("correction_id", "")) == correction_id
+                and str(row.get("hypothesis_index", "")) == str(item["hypothesis_index"]))), None)
+        if previous is not None:
+            if (str(previous.get("user_id", "")) != user_id
+                    or any(str(previous.get(field, "")) != str(item.get(field, ""))
+                           for field in ("ai_hypothesis", "user_rating", "user_correction"))):
+                raise ValueError("保存済みの評価原本と再試行内容が異なります。")
+            continue
 
         row = [
             feedback_id,                         # A: feedback_id
@@ -467,6 +504,9 @@ def save_value_feedback(
 # ==========================================
 # 毎朝事前処理したニュースをdaily_newsシートに保存する関数
 # ==========================================
+# 日次ニュースを保存する関数
+@database_write
+# 対象のデータ操作を実行する関数
 def save_daily_news(
     news_list: list[dict],
     batch_date: str | None = None,
@@ -539,6 +579,7 @@ def save_daily_news(
 # ==========================================
 # daily_newsシートから最新のニュースを取得する関数
 # ==========================================
+# 指定日のニュースを取得する関数
 def get_daily_news(
     batch_date: str | None = None,
 ) -> list[dict]:
@@ -578,6 +619,7 @@ def get_daily_news(
 # ==========================================
 # daily_newsシートの全ニュースレコードを取得する関数
 # ==========================================
+# 日次ニュースの全件を取得する関数
 def get_all_daily_news() -> list[dict]:
     """
     daily_news シートに保存されている全ニュースレコードを取得する。
@@ -590,6 +632,7 @@ def get_all_daily_news() -> list[dict]:
 # ==========================================
 # ユーザーのニュース選択履歴から既読IDを取得する関数
 # ==========================================
+# ユーザーが選択済みのニュースIDを取得する関数
 def get_selected_news_ids(user_id: str) -> set[str]:
     """
     ユーザーが過去に実際に選択したニュースIDの集合を取得する（既読判定用）。

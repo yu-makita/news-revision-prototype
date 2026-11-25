@@ -3,12 +3,13 @@
 毎朝実行するニュース事前取得・要約・保存バッチスクリプト。
 
 Yahoo!ニュースの9カテゴリから各5件（計45件程度）を取得し、
-5件ずつ分割してAI要約を生成した上で、Googleスプレッドシートの daily_news シートに保存する。
+5件ずつ分割してAI要約を生成した上で、Supabase PostgreSQLの app.daily_news に保存する。
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -25,7 +26,7 @@ if sys.platform == "win32":
     sys.stderr.reconfigure(encoding="utf-8")
 
 from batch_news_summarizer import fetch_all_article_texts, summarize_news_batch
-from database import save_daily_news
+from daily_news_storage import save_daily_news
 from news_fetcher import YAHOO_NEWS_CATEGORY_RSS, fetch_yahoo_news
 
 # 設定値
@@ -34,7 +35,8 @@ CHUNK_SIZE = 5
 API_CALL_INTERVAL_SEC = 1.0
 
 
-def run_daily_news_batch(
+# 既存のRSS取得と要約手順を維持してPostgreSQLへ保存する関数
+def _run_daily_news_batch(
     batch_date: str | None = None,
     dry_run: bool = False,
 ) -> dict:
@@ -43,7 +45,7 @@ def run_daily_news_batch(
 
     Args:
         batch_date: 保存対象日付（YYYY-MM-DD）。Noneの場合は当日日付。
-        dry_run: Trueの場合、スプレッドシートへの書き込みをスキップする。
+        dry_run: Trueの場合、PostgreSQLへの書き込みをスキップする。
 
     Returns:
         処理結果の要約辞書
@@ -62,10 +64,11 @@ def run_daily_news_batch(
             fetch_article=False,  # 本文取得は後段のバッチ処理で実行
         )
     except Exception as e:
-        print(f"【重大エラー】RSS記事の取得全体でエラーが発生しました: {e}", file=sys.stderr)
+        print("【重大エラー】RSS記事の取得全体に失敗しました。", file=sys.stderr)
         return {
             "status": "error",
-            "message": f"RSS取得エラー: {e}",
+            "message": "RSS取得エラー",
+            "failed_count": 1,
             "processed_count": 0,
         }
 
@@ -103,7 +106,7 @@ def run_daily_news_batch(
         try:
             fetch_all_article_texts(items)
         except Exception as e:
-            print(f"    【警告】「{cat_name}」の本文取得中にエラー（一部継続）: {e}", file=sys.stderr)
+            print(f"    【警告】「{cat_name}」の本文取得中にエラー（一部継続）", file=sys.stderr)
 
         # 2-2. AI要約の生成（失敗時はRSS概要へフォールバック）
         try:
@@ -119,7 +122,7 @@ def run_daily_news_batch(
             print(f"    -> 「{cat_name}」のAI要約完了")
 
         except Exception as e:
-            print(f"    【警告】「{cat_name}」のAI要約に失敗しました。RSS概要で代替します: {e}", file=sys.stderr)
+            print(f"    【警告】「{cat_name}」のAI要約に失敗しました。RSS概要で代替します。", file=sys.stderr)
             for item in items:
                 # 要約失敗時はRSS概要をai_summaryに設定して継続
                 item["ai_summary"] = item.get("summary") or "要約を取得できませんでした。"
@@ -137,18 +140,19 @@ def run_daily_news_batch(
     )
 
     # -------------------------------------------------------------------------
-    # 3. Googleスプレッドシート（daily_newsシート）に保存
+    # 3. Supabase PostgreSQL（app.daily_news）に保存
     # -------------------------------------------------------------------------
     if dry_run:
-        print("[Dry Run] スプレッドシートへの保存をスキップしました。")
+        print("[Dry Run] PostgreSQLへの保存をスキップしました。")
         save_result = {
-            "saved_count": len(processed_news_list),
+            "saved_count": 0,
+            "dry_run_skipped_count": len(processed_news_list),
             "skipped_count": 0,
             "batch_date": today_str,
             "dry_run": True,
         }
     else:
-        print("3. Googleスプレッドシート（daily_news シート）へ保存中...")
+        print("3. Supabase PostgreSQL（app.daily_news）へ保存中...")
         try:
             save_result = save_daily_news(
                 news_list=processed_news_list,
@@ -159,10 +163,11 @@ def run_daily_news_batch(
                 f"重複スキップ {save_result.get('skipped_count', 0)} 件"
             )
         except Exception as e:
-            print(f"【重大エラー】スプレッドシートへの保存中にエラーが発生しました: {e}", file=sys.stderr)
+            print("【重大エラー】PostgreSQLへの保存に失敗しました。バッチは成功として扱いません。", file=sys.stderr)
             return {
                 "status": "error",
-                "message": f"スプレッドシート保存エラー: {e}",
+                "message": "PostgreSQL保存エラー（トランザクション失敗）",
+                "failed_count": len(processed_news_list),
                 "processed_count": len(processed_news_list),
             }
 
@@ -177,6 +182,25 @@ def run_daily_news_batch(
     }
 
 
+# 全終了経路で件数と所要時間を秘密値なしのJSONで出力する関数
+def run_daily_news_batch(batch_date=None, dry_run=False):
+    started = time.perf_counter()
+    try:
+        if batch_date:
+            datetime.strptime(batch_date, '%Y-%m-%d')
+        result = _run_daily_news_batch(batch_date, dry_run)
+    except Exception:
+        result = {'status': 'error', 'message': '日次ニュース処理に失敗しました。', 'failed_count': 1}
+    saved = result.get('save_result', {})
+    result.update(fetched_count=result.get('processed_count', 0),
+                  saved_count=saved.get('saved_count', 0), duplicate_count=saved.get('skipped_count', 0),
+                  failed_count=result.get('failed_count', saved.get('failed_count', 0)),
+                  elapsed_seconds=round(time.perf_counter() - started, 3))
+    print(json.dumps(result, ensure_ascii=False))
+    return result
+
+
+# CLI入力を受け取り保存失敗を非ゼロ終了コードで通知する関数
 def main():
     parser = argparse.ArgumentParser(description="毎朝ニュース事前取得・要約・保存バッチ")
     parser.add_argument(
@@ -188,7 +212,7 @@ def main():
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="スプレッドシートに保存せず、取得と要約のみテストする",
+        help="PostgreSQLに保存せず、取得と要約のみテストする",
     )
 
     args = parser.parse_args()

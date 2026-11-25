@@ -6,6 +6,7 @@
 """
 
 import textwrap
+import time
 import streamlit as st
 
 from opinion_generator import (
@@ -15,6 +16,8 @@ from opinion_generator import (
 from database import save_correction, save_value_feedback
 from pinecone_client import save_memory
 from review_generator import generate_review
+from value_learning import schema_enabled, persist_news_learning
+from value_feedback import build_value_feedback_records, save_value_feedback_records, preserve_feedback_inputs, validate_value_feedback
 
 from ui_common import (
     inject_custom_css,
@@ -25,6 +28,32 @@ from ui_common import (
 
 # 分身AI画面を表示する関数
 def show_avatar_page():
+    current_user_id = st.session_state.get("user_id")
+    if not current_user_id:
+        st.error("ログイン情報がありません。")
+        return
+    pending_save = st.session_state.get("news_save_payload")
+    if pending_save and pending_save["user_id"] != current_user_id:
+        st.error("別のユーザーの未保存データがあります。元のユーザーでログインしてください。")
+        if st.button("モード選択へ戻る（入力内容を保持）"):
+            st.session_state.app_mode = None
+            st.rerun()
+        return
+    previous_owner = st.session_state.get("avatar_feedback_owner")
+    if previous_owner and previous_owner != current_user_id:
+        for key in list(st.session_state):
+            if key.startswith(("review_", "tendency_", "user_custom_value_")) or key in (
+                "opinion_prediction", "opinion_candidates", "opinion_response", "pending_opinion_response",
+            ):
+                st.session_state.pop(key, None)
+    st.session_state.avatar_feedback_owner = current_user_id
+    preserve_feedback_inputs(("review_", "tendency_", "user_custom_value_"))
+    save_locked = st.session_state.get("news_save_payload") is not None
+    feedback_locked = save_locked or bool((st.session_state.get("opinion_response") or {}).get("feedback_saved"))
+    if save_locked:
+        st.info("確定した入力内容を保持しています。保存を再試行してください。")
+    if st.session_state.get("news_save_error"):
+        st.error(st.session_state.news_save_error)
     # 共通CSSを適用
     inject_custom_css()
 
@@ -34,7 +63,7 @@ def show_avatar_page():
     nav_col1, nav_col2 = st.columns([1, 1])
 
     with nav_col1:
-        if st.button("← ニュース選択に戻る", key="back_to_news_list"):
+        if st.button("← ニュース選択に戻る", key="back_to_news_list", disabled=save_locked):
             st.session_state.avatar_mode = False
             st.session_state.pop("opinion_candidates", None)
             st.session_state.pop("opinion_prediction", None)
@@ -44,7 +73,7 @@ def show_avatar_page():
             st.rerun()
 
     with nav_col2:
-        if st.button("← ログイン画面に戻る", key="back_to_login_from_avatar"):
+        if st.button("← ログイン画面に戻る", key="back_to_login_from_avatar", disabled=save_locked):
             st.session_state.user_id = None
             st.session_state.register_mode = False
             st.session_state.edit_profile = False
@@ -332,6 +361,7 @@ def show_avatar_page():
             value=review_result["user_opinion"],
             height=120,
             key=f"review_user_opinion_{news_id}",
+                disabled=feedback_locked,
             help="必要に応じて修正できます",
         )
         st.caption("※修正する必要がなければ、そのままで構いません。")
@@ -367,6 +397,7 @@ def show_avatar_page():
                     value=review_result["difference_reason"],
                     height=100,
                     key=f"review_difference_reason_{news_id}",
+                disabled=feedback_locked,
                 )
         else:
             diff_title_html = textwrap.dedent(
@@ -387,6 +418,7 @@ def show_avatar_page():
                 value=review_result["difference_reason"],
                 height=120,
                 key=f"review_difference_reason_{news_id}",
+                disabled=feedback_locked,
             )
             st.caption("※修正する必要がなければ、そのままで構いません。")
 
@@ -448,6 +480,7 @@ def show_avatar_page():
                     ],
                     index=None,
                     key=f"tendency_rating_{news_id}_{index}",
+                disabled=feedback_locked,
                     horizontal=True,
                 )
 
@@ -456,8 +489,34 @@ def show_avatar_page():
                         "どこが違うか、あなたの考えを教えてください",
                         height=90,
                         key=f"tendency_correction_{news_id}_{index}",
+                disabled=feedback_locked,
                         placeholder="例：〇〇という観点よりも、△△を重視しているため。",
                     )
+
+        # ---------------------------------------------------------------------
+        # 本人による新たな価値観・判断傾向の追加（自由記述・任意）
+        # ---------------------------------------------------------------------
+        st.markdown("<div style='margin-top: 24px;'></div>", unsafe_allow_html=True)
+        with st.container(border=True):
+            st.markdown(
+                """
+                <div style="font-size: 15px; font-weight: 700; color: #1F2937; margin-bottom: 4px;">
+                    その他の価値観・判断傾向
+                </div>
+                <div style="font-size: 13px; color: #475569; margin-bottom: 12px;">
+                    AIが提示した仮説以外に、今回の回答や訂正を通じて気づいた、ご自身の価値観・判断傾向はありますか？
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.text_area(
+                "ご自身の価値観・判断傾向（任意）",
+                height=90,
+                key=f"user_custom_value_{news_id}",
+                disabled=feedback_locked,
+                placeholder="例：新しい技術を導入する際は、効率性よりもまず弱者や初心者が取り残されないかを重視する。",
+                label_visibility="collapsed",
+            )
 
         # ---------------------------------------------------------------------
         # 4-7. 最終確定・保存エリア
@@ -470,6 +529,7 @@ def show_avatar_page():
             if st.button(
                 "← 意見選択に戻る",
                 key=f"back_to_opinion_{news_id}",
+                disabled=save_locked,
                 use_container_width=True,
             ):
                 st.session_state.review_mode = False
@@ -496,7 +556,7 @@ def show_avatar_page():
                 use_container_width=True,
             )
 
-        # 保存処理の実行（既存ロジック100%維持）
+        # 回答と価値観を保存し、失敗時には同じ内容で再試行する
         if save_clicked:
             final_opinion = st.session_state.get(
                 f"review_user_opinion_{news_id}", ""
@@ -509,6 +569,7 @@ def show_avatar_page():
             # 仮説評価データの取得
             feedback_items = []
             missing_ratings = False
+            missing_corrections = False
 
             for index, tendency in enumerate(tendencies):
                 rating = st.session_state.get(
@@ -520,6 +581,8 @@ def show_avatar_page():
                 correction = st.session_state.get(
                     f"tendency_correction_{news_id}_{index}", ""
                 )
+                if rating in ["一部合っている", "違う"] and not correction.strip():
+                    missing_corrections = True
 
                 feedback_items.append({
                     "hypothesis_index": index + 1,
@@ -532,14 +595,55 @@ def show_avatar_page():
                     ),
                 })
 
+            user_custom_value = st.session_state.get(
+                f"user_custom_value_{news_id}", ""
+            ).strip()
+
+            frozen = st.session_state.get("news_save_payload")
+            if frozen and "feedback_items" in frozen:
+                final_opinion = frozen["final_opinion"]
+                final_difference_reason = frozen["final_difference_reason"]
+                feedback_items = frozen["feedback_items"]
+                user_custom_value = frozen["user_custom_value"]
+                missing_ratings = any(item["user_rating"] not in (
+                    "合っている", "一部合っている", "違う", "判断できない",
+                ) for item in feedback_items)
+                missing_corrections = any(
+                    item["user_rating"] in ("一部合っている", "違う")
+                    and not item["user_correction"].strip() for item in feedback_items
+                )
+
             if not final_opinion:
                 st.warning("あなたの意見を入力してください。")
             elif missing_ratings:
                 st.warning("すべての価値観・判断傾向を評価してください。")
+            elif missing_corrections:
+                st.warning("「一部合っている」「違う」を選択した項目について、考えの違う部分を入力してください。")
             elif not st.session_state.get("current_session_id"):
                 st.error("セッションIDを取得できませんでした。")
             else:
+                if not save_locked:
+                    st.session_state.news_save_payload = {
+                        "user_id": st.session_state.user_id,
+                        "session_id": st.session_state.current_session_id,
+                        "news_id": news_id,
+                        "final_opinion": final_opinion,
+                        "final_difference_reason": final_difference_reason,
+                        "feedback_items": feedback_items,
+                        "user_custom_value": user_custom_value,
+                    }
                 try:
+                    owner = st.session_state.news_save_payload
+                    # 再試行では最初に確定した文章と評価だけを使用する。
+                    final_opinion = owner.get("final_opinion", final_opinion)
+                    final_difference_reason = owner.get("final_difference_reason", final_difference_reason)
+                    feedback_items = owner.get("feedback_items", feedback_items)
+                    user_custom_value = owner.get("user_custom_value", user_custom_value)
+                    validate_value_feedback(feedback_items)
+                    if (owner["user_id"] != st.session_state.user_id
+                            or owner["session_id"] != st.session_state.current_session_id
+                            or owner["news_id"] != news_id):
+                        raise ValueError("保存対象のユーザー・セッション・ニュースが一致しません。")
                     # 回答本体の保存
                     if correction_id is None:
                         correction_id = save_correction(
@@ -573,12 +677,20 @@ def show_avatar_page():
                             "feedback_saved": False,
                         }
 
-                    # 価値観評価の保存
-                    save_value_feedback(
-                        correction_id=correction_id,
-                        user_id=st.session_state.user_id,
-                        feedback_items=feedback_items,
-                    )
+                    # Pinecone再試行時はGoogle Sheetsへの追記を繰り返さない。
+                    if not st.session_state.opinion_response.get("sheets_feedback_saved"):
+                        sheet_feedback = list(feedback_items)
+                        if user_custom_value:
+                            sheet_feedback.append({
+                                "hypothesis_index": 0, "ai_hypothesis": "", "user_rating": "",
+                                "user_correction": user_custom_value,
+                            })
+                        save_value_feedback(
+                            correction_id=correction_id,
+                            user_id=st.session_state.user_id,
+                            feedback_items=sheet_feedback,
+                        )
+                        st.session_state.opinion_response["sheets_feedback_saved"] = True
 
                     # Pineconeへ意見記憶の保存
                     article_title = selected_news.get("title", "")
@@ -607,67 +719,77 @@ def show_avatar_page():
                         ),
                     }
 
-                    try:
-                        save_memory(
-                            memory_id=f"correction-{correction_id}",
-                            user_id=st.session_state.user_id,
-                            memory_type="correction",
-                            text=memory_text,
-                            metadata=memory_metadata,
-                        )
+                    if schema_enabled():
+                        persist_news_learning(
+                            user_id=st.session_state.user_id, correction_id=correction_id,
+                            session_id=st.session_state.current_session_id, news=selected_news,
+                            prediction=prediction, response=pending_response, review=review_result,
+                            final_opinion=final_opinion, final_reason=final_difference_reason,
+                            feedback_items=feedback_items, user_added=user_custom_value)
 
-                        # 価値観評価をPineconeに保存
-                        for item in feedback_items:
-                            f_rating = item["user_rating"]
-                            if f_rating == "判断できない":
-                                continue
-
-                            value_memory_text = (
-                                "【本人による価値観・判断傾向の評価】\n"
-                                f"AIの仮説：{item['ai_hypothesis']}\n"
-                                f"本人の評価：{f_rating}\n"
-                                "【本人による訂正・補足】\n"
-                                f"{item['user_correction'] or '訂正なし'}\n\n"
-                                "【評価したニュース】\n"
-                                f"{article_title}"
-                            )
-
+                    else:
+                        try:
                             save_memory(
-                                memory_id=(
-                                    f"value-feedback-{correction_id}-"
-                                    f"{item['hypothesis_index']}"
-                                ),
+                                memory_id=f"correction-{correction_id}",
                                 user_id=st.session_state.user_id,
-                                memory_type="value_feedback",
-                                text=value_memory_text,
-                                metadata={
-                                    "correction_id": correction_id,
-                                    "session_id": st.session_state.current_session_id,
-                                    "news_id": news_id,
-                                    "hypothesis_index": str(
-                                        item["hypothesis_index"]
-                                    ),
-                                    "user_rating": f_rating,
-                                },
+                                memory_type="correction",
+                                text=memory_text,
+                                metadata=memory_metadata,
                             )
-
-                        st.success("Pineconeへの保存が完了しました。")
-
-                    except Exception as e:
-                        st.warning(
-                            "Google Sheetsへの保存は成功しましたが、"
-                            f"Pineconeへの保存に失敗しました：{e}"
-                        )
-
+    
+                            records = build_value_feedback_records(
+                                correction_id=correction_id,
+                                session_id=st.session_state.current_session_id,
+                                source="news", context_title=article_title, news_id=news_id,
+                                feedback_items=feedback_items, user_added=user_custom_value,
+                                ai_difference_reason=review_result["difference_reason"],
+                                user_final_difference_reason=final_difference_reason,
+                            )
+                            save_value_feedback_records(st.session_state.user_id, records)
+    
+                            st.success("Pineconeへの保存が完了しました。")
+    
+                        except Exception as e:
+                            raise RuntimeError(f"Google Sheetsは保存済みですが、Pineconeへの保存に失敗しました：{e}") from e
+    
                     st.session_state.opinion_response["feedback_saved"] = True
+                    st.session_state.value_review_completed_key = correction_id
+                    st.session_state.pop("news_save_payload", None)
+                    st.session_state.pop("news_save_error", None)
                     st.success("回答と価値観の評価をGoogle Sheetsに保存しました。")
                     st.rerun()
 
                 except Exception as e:
-                    st.error(f"Google Sheetsへの保存に失敗しました：{e}")
+                    st.session_state.news_save_error = f"保存に失敗しました。入力は保持されています。同じボタンで再試行してください：{e}"
+                    st.rerun()
 
         if feedback_saved:
             st.success("回答と価値観の評価は保存済みです。")
+
+
+            st.markdown("<div style='margin-top: 16px;'></div>", unsafe_allow_html=True)
+            if st.button("このニュースについて分身AI同士で話す →", type="primary", use_container_width=True, key="dlg_jump_from_avatar"):
+                if st.session_state.get("dlg_session_id"):
+                    st.session_state.app_mode = "dialogue"
+                    st.rerun()
+                st.session_state.app_mode = "dialogue"
+                st.session_state.dlg_status = "setup"
+                st.session_state.dlg_topic_data = {
+                    "type": "news",
+                    "title": selected_news.get("title", ""),
+                    "summary": article_summary,
+                    "text": f"ニュース「{selected_news.get('title', '')}」について",
+                }
+                # 直前に確定した意見を対話用セッションの前提として引き継ぐ
+                final_op = st.session_state.get(f"review_user_opinion_{news_id}", "")
+                if final_op:
+                    st.session_state.dlg_session_corrections = [{
+                        "msg_id": "initial_opinion",
+                        "original_snippet": "ニュースに対する本人の初期意見",
+                        "correction_text": f"本人が直前に確定した意見: {final_op}",
+                        "timestamp": time.time(),
+                    }]
+                st.rerun()
 
         return
 

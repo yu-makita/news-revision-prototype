@@ -6,6 +6,7 @@ from llm import call_llm
 from news_fetcher import fetch_article_text_for_news
 from pinecone_client import search_memories
 from database import get_user
+from value_rag import fetch_value_rag
 
 # 保存済みの記事本文を優先して取得する関数
 def get_article_text(news: dict) -> str:
@@ -354,72 +355,16 @@ def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> 
         f"中心争点：{main_issue}"
     )
 
-    search_results = search_memories(
-        user_id=user_id,
-        query_text=query_text,
-        memory_type="correction",
-        top_k=5,
-    )
+    rag = fetch_value_rag(user_id, query_text)
+    memory_texts = rag["topic_memories"]
+    has_history = bool(memory_texts)
+    feedback_texts = rag["individual_values"] + rag["common_values"]
+    past_memories = "\n\n---\n\n".join(memory_texts) or "過去の意見履歴はありません。"
+    past_feedback = ("【今回の状況に関連する確認済み個別価値観】\n"
+        + "\n---\n".join(rag["individual_values"])
+        + "\n【本人が独立に確認した共通価値観】\n" + "\n---\n".join(rag["common_values"])
+        + "\n具体的な本人の意見を優先し、状況・条件が異なる価値観を強制適用しないこと。")
 
-    # Pineconeの検索結果から記憶の文章を取り出す
-    if hasattr(search_results, "to_dict"):
-        search_data = search_results.to_dict()
-    else:
-        search_data = dict(search_results)
-
-    hits = search_data.get("result", {}).get("hits", [])
-
-    memory_texts = []
-
-    for hit in hits:
-        fields = hit.get("fields", {})
-        text = fields.get("text", "")
-
-        if text:
-            memory_texts.append(text)
-
-    
-    # 過去の意見履歴があるか確認する
-    has_history = len(memory_texts) > 0
-
-    if has_history:
-        past_memories = "\n\n---\n\n".join(memory_texts)
-    else:
-        past_memories = "過去の意見履歴はありません。"
-
-    # 今回の記事に関連する価値観の評価・訂正履歴を検索する
-    feedback_results = search_memories(
-        user_id=user_id,
-        query_text=query_text,
-        memory_type="value_feedback",
-        top_k=5,
-    )
-
-    # Pineconeの検索結果から価値観の評価・訂正を取り出す
-    if hasattr(feedback_results, "to_dict"):
-        feedback_data = feedback_results.to_dict()
-    else:
-        feedback_data = dict(feedback_results)
-
-    feedback_hits = feedback_data.get("result", {}).get("hits", [])
-
-    feedback_texts = []
-
-    for hit in feedback_hits:
-        fields = hit.get("fields", {})
-        text = fields.get("text", "")
-
-        if text:
-            feedback_texts.append(text)
-
-    # 取得した評価・訂正履歴をプロンプト用に整理する
-    if feedback_texts:
-        past_feedback = "\n\n---\n\n".join(feedback_texts)
-    else:
-        past_feedback = "過去の価値観への評価・訂正履歴はありません。"
-
-
-    
     # Google Sheetsからユーザーの基本情報を取得する
     user_profile = get_user(user_id)
 
@@ -461,7 +406,7 @@ def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> 
 【過去の意見・訂正履歴（RAG検索結果）】
 {past_memories}
 
-【過去の価値観への評価・訂正履歴（RAG検索結果）】
+【話題に関連する個別価値観と本人確認済み共通価値観】
 {past_feedback}
 
 【基本情報（補助情報）】
@@ -482,28 +427,12 @@ def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> 
 その理由を、過去の回答や判断傾向の仮説に結びつけて説明する。
 
 
-【本人による価値観の評価・訂正の扱い方】
-過去の価値観への評価・訂正履歴には、
-AIが推測した仮説、それに対する本人の評価、本人による訂正・補足が含まれている。
-
-これらは本人の判断傾向を理解するための重要な情報である。
-
-- 「合っている」：
-  本人がその仮説を支持した事実として扱う。
-  ただし、他の話題にも必ず当てはまるとは限らない。
-
-- 「一部合っている」：
-  仮説の一部が支持されたことと、本人による訂正・補足の両方を判断材料にする。
-  訂正内容と矛盾する部分を、そのまま本人の価値観として採用しない。
-
-- 「違う」：
-  本人がその仮説を否定したこと自体を重要な判断材料にする。
-  さらに、本人がどのように訂正したかを重視する。
-  否定された仮説を、そのまま本人の価値観として扱わない。
-
-- 「判断できない」：
-  本人による支持・否定のどちらも確認されていない情報として扱う。
-  ただし、訂正・補足がある場合は、その内容も参考にする。
+【本人確認済み価値観の扱い方】
+- 個別価値観は、その記録の状況において本人が支持・記述した文章である。
+- 共通価値観は、複数の根拠からAIが抽出した後、本人が別途確認した文章である。
+- 本人が修正した場合は修正原文を使い、修正前のAI仮説を補って復元しない。
+- 過去の具体的意見を個別価値観より優先し、個別価値観を共通価値観より優先する。
+- 適用条件が未特定の記録を、全状況で成立する特徴へ一般化しない。
 
 【記憶の利用に関する注意】
 - RAGで取得した履歴は、今回のニュースに関連する過去の記憶の一部であり、全履歴ではない。

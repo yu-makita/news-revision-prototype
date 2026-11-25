@@ -285,10 +285,18 @@ def show_home_page():
     with nav_col1:
         if st.button("← ログイン画面に戻る", key="back_to_login_from_home"):
             st.session_state.user_id = None
+            st.session_state.app_mode = None
             st.session_state.edit_profile = False
             st.session_state.recommendation_result = None
             st.rerun()
 
+        if st.button("← モード選択に戻る", key="back_to_mode_selection_home"):
+            st.session_state.app_mode = None
+            st.rerun()
+
+    with nav_col2:
+        interests_list = current_user.get("interests", [])
+    
     with nav_col2:
         interests_list = current_user.get("interests", [])
         interests_str = ", ".join(interests_list) if interests_list else "未登録"
