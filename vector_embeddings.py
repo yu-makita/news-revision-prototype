@@ -11,6 +11,7 @@ import uuid
 import time
 from collections import OrderedDict
 from functools import lru_cache
+from rag_diagnostics import diagnostic_step
 
 
 # RAG設定を秘密値を出力せずサーバー側ファイルから取得する関数
@@ -148,19 +149,23 @@ class GeminiEmbedder:
 
     # SDKの自動再試行を無効にし有限タイムアウトでEmbedding専用APIを1回呼ぶ関数
     def call_api(self, text, task_type):
-        from google import genai
-        from google.genai import types
-        config = types.EmbedContentConfig(task_type=task_type, output_dimensionality=1024)
+        with diagnostic_step('embedding.sdk_setup'):
+            from google import genai
+            from google.genai import types
+            config = types.EmbedContentConfig(task_type=task_type, output_dimensionality=1024)
         if self.client is not None:
             with Span('gemini.embedding_request', api='gemini_embedding'):
                 return self.client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
-        key = setting('GEMINI_API_KEY') or setting('GOOGLE_API_KEY')
-        if not key:
-            raise RuntimeError('Gemini Embedding用のAPIキーが未設定です。')
-        options = types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1))
-        with genai.Client(api_key=key, http_options=options) as client:
+        with diagnostic_step('embedding.api_key'):
+            key = setting('GEMINI_API_KEY') or setting('GOOGLE_API_KEY')
+            if not key:
+                raise RuntimeError('Gemini Embedding用のAPIキーが未設定です。')
+        with diagnostic_step('embedding.client_setup'):
+            options = types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1))
+            client = genai.Client(api_key=key, http_options=options)
+        with diagnostic_step('embedding.api_request'), client as active_client:
             with Span('gemini.embedding_request', api='gemini_embedding'):
-                return client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
+                return active_client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
 
     # 本人・profile・task・原文hashで再利用し、1024次元をL2正規化する関数
     @timed('embedding.generate')

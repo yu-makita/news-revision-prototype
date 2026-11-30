@@ -235,12 +235,14 @@ def retrieve_recommendation_memories(
     query_text = "\n\n".join(query_parts)
 
     # 過去のニュース選択履歴を検索する
-    search_results = search_memories(
-        user_id=user_id,
-        query_text=query_text,
-        memory_type="selection",
-        top_k=5,
-    )
+    from rag_diagnostics import diagnostic_step
+    with diagnostic_step('news.recommendation_search'):
+        search_results = search_memories(
+            user_id=user_id,
+            query_text=query_text,
+            memory_type="selection",
+            top_k=5,
+        )
 
     # Pineconeの検索結果を辞書に変換する
     if hasattr(search_results, "to_dict"):

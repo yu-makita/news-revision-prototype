@@ -112,3 +112,18 @@ GitHubのscheduleは既定ブランチ上のworkflowで動きます。実行時�
 - [SupabaseへのPostgreSQL接続](https://supabase.com/docs/guides/database/connecting-to-postgres)
 - [GitHub Actionsの料金と無料枠](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 - [GitHub Actionsのschedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+## RAGがAPI呼び出し前に失敗する場合
+
+Cloudのサーバーログで `"event": "rag_failure"` を検索してください。画面には表示しません。
+`stage` は `pgvector.search_initialization`（接続・初期化）、`pgvector.profile_query`（有効世代のDB照会）、
+`pgvector.profile_validation`（有効化・照合・モデル一致）、`pgvector.embedder_initialization`（モデル準備）、
+`embedding.sdk_setup`（SDKのimport・設定）、`embedding.api_key`（キー取得）、
+`embedding.client_setup`（SDKクライアント作成）、`embedding.api_request`（API呼び出し）を区別します。
+内側と外側の段階で同じ失敗が記録される場合は、最初の行が詳しい失敗箇所です。
+ログには例外の型・SQLSTATE・許可されたバックエンド名・キーの有無だけを記録し、
+例外本文、トレースバック、キー、接続先、参加者ID、検索文章は記録しません。
+
+Secretsの `GEMINI_API_KEY` と `RAG_BACKEND` はTOMLのトップレベルに配置します。
+`[gemini]` 等のテーブル内には入れません。アプリは起動時にトップレベルのSecretsを環境変数へ取り込みます。
+ローカルにはGit除外の `.env` と `migration_tools/.env` の補完がありますが、Cloudには通常ありません。
+`runtime_settings.setting()` は環境変数を優先し、上記ファイルを補完に使います。

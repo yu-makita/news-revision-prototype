@@ -7,6 +7,7 @@ import uuid
 from postgres_storage import PostgresDatabase
 from vector_embeddings import create_embedder, encode_for_user, canonical, profile_id, validated_vector
 from vector_filters import compile_filter
+from rag_diagnostics import diagnostic_step
 
 
 # ユーザーと記憶IDから安定した内部UUIDを作る関数
@@ -45,15 +46,18 @@ class PgVectorMemoryStore:
 
     # 承認済み・照合済みの世代だけを実アプリで使う関数
     def ready_profile(self, conn):
-        row = conn.execute('''SELECT b.active_profile_id,p.configuration,p.dimensions,i.status,i.verified_report
-            FROM rag.pgvector_backend b JOIN rag.embedding_profiles p ON p.profile_id=b.active_profile_id
-            JOIN rag.pinecone_imports i ON i.batch_id=b.active_batch WHERE b.singleton''').fetchone()
+        with diagnostic_step('pgvector.profile_query'):
+            row = conn.execute('''SELECT b.active_profile_id,p.configuration,p.dimensions,i.status,i.verified_report
+                FROM rag.pgvector_backend b JOIN rag.embedding_profiles p ON p.profile_id=b.active_profile_id
+                JOIN rag.pinecone_imports i ON i.batch_id=b.active_batch WHERE b.singleton''').fetchone()
         if row and self.embedder is None:
-            self.embedder = create_embedder(row[1])
+            with diagnostic_step('pgvector.embedder_initialization'):
+                self.embedder = create_embedder(row[1])
         if (not row or row[3] != 'active' or not row[4] or not row[4].get('all_match')
                 or row[2] != 1024 or str(row[0]) != self.embedder.profile_id
                 or row[1] != self.embedder.configuration):
-            raise RuntimeError('pgvectorの移行・照合・モデル世代の有効化が未完了です。')
+            with diagnostic_step('pgvector.profile_validation'):
+                raise RuntimeError('pgvectorの移行・照合・モデル世代の有効化が未完了です。')
         return str(row[0])
 
     # 本人の現在版だけを固定所有者条件で取得する関数
@@ -162,12 +166,15 @@ class PgVectorMemoryStore:
         condition = metadata_filter or {}
         if memory_type is not None:
             condition = {'$and': [{'memory_type': {'$eq': memory_type}}, condition]}
-        expression, params = compile_filter(condition)
+        with diagnostic_step('pgvector.search_filter'):
+            expression, params = compile_filter(condition)
         if not top_k or not query_text.strip():
             return {'result': {'hits': []}}
-        with self.database.connection() as conn:
-            self.ready_profile(conn)
-        query_vector = validated_vector(encode_for_user(self.embedder, query_text, 'query', user_id), 1024, True)
+        with diagnostic_step('pgvector.search_initialization'):
+            with self.database.connection() as conn:
+                self.ready_profile(conn)
+        with diagnostic_step('pgvector.query_embedding'):
+            query_vector = validated_vector(encode_for_user(self.embedder, query_text, 'query', user_id), 1024, True)
         with Span('pgvector.similarity_sql'), self.database.connection() as conn:
             profile = self.ready_profile(conn)
             # exact searchを採用し、ANN後のフィルターによる件数不足を避ける。
