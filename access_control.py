@@ -1,4 +1,4 @@
-"""Server-side participant ownership and explicit, revocable persona sharing."""
+"""Session data access and registered-participant persona access for the pilot."""
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -44,20 +44,38 @@ def registration_access(function):
     return wrapped
 
 
-def shared_partner_ids(viewer_id):
+def dialogue_partner_profiles(viewer_id):
     require_owner(viewer_id)
     from database import get_spreadsheet
-    with get_spreadsheet().connection() as conn:
-        return [row[0] for row in conn.execute("""SELECT DISTINCT owner_user_id FROM app.avatar_sharing_grants
-            WHERE viewer_user_id=%s AND revoked_at IS NULL AND scope->>'dialogue'='true'""", (viewer_id,)).fetchall()]
+    from postgres_storage import PostgresDatabase
+    backend = get_spreadsheet()
+    if isinstance(backend, PostgresDatabase):
+        from psycopg.errors import UndefinedColumn
+        with backend.connection() as conn:
+            try:
+                with conn.transaction():
+                    rows = conn.execute("SELECT user_id,display_name,age,affiliation,position FROM app.participants WHERE user_id<>%s ORDER BY user_id", (viewer_id,)).fetchall()
+            except UndefinedColumn:
+                rows = [(row[0], "", row[1], "", "") for row in conn.execute(
+                    "SELECT user_id,age FROM app.participants WHERE user_id<>%s ORDER BY user_id", (viewer_id,)).fetchall()]
+        return [dict(zip(("user_id", "display_name", "age", "affiliation", "position"), row)) for row in rows]
+    return [{key: row.get(key) or "" for key in ("user_id", "display_name", "age", "affiliation", "position")}
+            for row in backend.worksheet("users").get_all_records()
+            if row.get("user_id") and str(row["user_id"]).strip().upper() != viewer_id]
+
+
+def dialogue_partner_ids(viewer_id):
+    return [row["user_id"] for row in dialogue_partner_profiles(viewer_id)]
 
 
 @contextmanager
 def persona_access(owner_id):
+    """Read a registered persona for dialogue; never grant permission to edit it."""
     if in_web_session() and owner_id != actor():
         viewer = actor()
-        if not viewer or owner_id not in shared_partner_ids(viewer):
-            raise PermissionError("この分身AIとの対話は許可されていません。")
+        from database import user_exists
+        if not viewer or not user_exists(owner_id):
+            raise PermissionError("登録済みの対話相手を選択してください。")
     token = _shared_owner.set(owner_id)
     try:
         yield
@@ -86,6 +104,7 @@ def require_admin():
 
 
 def sign_in(user_id):
+    """Establish the session's selected ID; pilot login does not verify identity."""
     import streamlit as st
     # Drop prior participant caches, unfinished drafts and admin elevation.
     st.session_state.clear()

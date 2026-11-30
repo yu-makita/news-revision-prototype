@@ -70,13 +70,17 @@ def render_admin_access():
             st.session_state.ui_mode = "ユーザー"
             st.rerun()
         return
+    # Dedicated researcher URL; ordinary participant navigation has no admin entry.
+    if st.query_params.get("admin") != "1":
+        return
     with st.sidebar.expander("管理者ログイン"):
         code = st.text_input("管理者コード", type="password", key="admin_access_code")
         if st.button("管理者として認証"):
             expected = setting("ADMIN_ACCESS_CODE", "")
-            if len(expected) >= 16 and hmac.compare_digest(code.encode(), expected.encode()):
+            if expected and hmac.compare_digest(code.encode(), expected.encode()):
                 st.session_state._admin_user_id = actor()
                 st.session_state.pop("admin_access_code", None)
+                st.query_params.pop("admin", None)
                 st.rerun()
             else:
                 st.error("認証できませんでした。")

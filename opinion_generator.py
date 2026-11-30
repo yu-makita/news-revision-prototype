@@ -222,6 +222,10 @@ def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> 
         )
 
 
+    from basic_profile import background_text
+    if user_profile:
+        profile_text += "\n" + background_text(user_profile)
+
     # 過去の履歴から判断傾向の仮説を作り、意見を予測する
     
 

@@ -61,12 +61,19 @@ def save_user(user_id, user_profile):
     sheet.append_row(row)
     if isinstance(spreadsheet, PostgresDatabase):
         spreadsheet.save_speech_style(user_id, user_profile.get("speech_style_id", "neutral"))
+        if any(key in user_profile for key in ("display_name", "affiliation", "position")):
+            spreadsheet.save_basic_profile(user_id, user_profile)
 
     return user_id
 
 # ユーザーの登録有無を確認する関数
 def user_exists(user_id):
     spreadsheet = get_spreadsheet()
+    if isinstance(spreadsheet, PostgresDatabase):
+        # Deliberately expose only ID existence for the temporary pilot login.
+        # No profile/history is read before sign_in establishes a session owner.
+        with spreadsheet.connection() as conn:
+            return conn.execute("SELECT 1 FROM app.participants WHERE user_id=%s", (user_id.strip().upper(),)).fetchone() is not None
     sheet = spreadsheet.worksheet("users")
 
     user_ids = sheet.col_values(1)
@@ -121,6 +128,8 @@ def get_user(user_id):
                 ]
 
             return {
+                **(spreadsheet.get_basic_profile(record["user_id"]) if isinstance(spreadsheet, PostgresDatabase)
+                   else {key: record.get(key) or "" for key in ("display_name", "affiliation", "position")}),
                 "speech_style_id": spreadsheet.get_speech_style(record["user_id"])["preset_id"] if isinstance(spreadsheet, PostgresDatabase) else "neutral",
                 "age": record.get("age"),
                 "gender": record.get("gender"),
@@ -181,6 +190,8 @@ def update_user(user_id, user_profile):
     )
     if isinstance(spreadsheet, PostgresDatabase) and "speech_style_id" in user_profile:
         spreadsheet.save_speech_style(user_id, user_profile["speech_style_id"])
+    if isinstance(spreadsheet, PostgresDatabase) and any(key in user_profile for key in ("display_name", "affiliation", "position")):
+        spreadsheet.save_basic_profile(user_id, user_profile)
 
     return True
 

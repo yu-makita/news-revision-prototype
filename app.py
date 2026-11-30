@@ -42,19 +42,19 @@ st.markdown(
     """
     <style>
     :root {
-        --primary-color: #1f77d0;
+        --primary-color: #4F46E5;
     }
 
     /* 入力中のフォーム枠 */
     div[data-baseweb="input"]:focus-within,
     div[data-baseweb="select"]:focus-within {
-        border-color: #1f77d0 !important;
-        box-shadow: 0 0 0 1px #1f77d0 !important;
+        border-color: #4F46E5 !important;
+        box-shadow: 0 0 0 1px #4F46E5 !important;
     }
 
     /* multiselectで選択した項目 */
     span[data-baseweb="tag"] {
-        background-color: #1f77d0 !important;
+        background-color: #4F46E5 !important;
     }
     </style>
     """,
@@ -111,6 +111,11 @@ if st.session_state.user_id is None:
 
 # ログイン済み
 else:
+    if st.sidebar.button("プロフィール設定", key="open_profile_settings"):
+        st.session_state.edit_profile = True
+        st.rerun()
+    if st.session_state.pop("profile_updated", False):
+        st.success("プロフィールを保存しました。")
     # 保存後の画面遷移による再実行でも、本人に完了通知を一度だけ表示する。
     save_notice = st.session_state.pop("save_completion_notice", None)
     if save_notice and save_notice["user_id"] == st.session_state.user_id:
@@ -122,7 +127,9 @@ else:
     render_common_value_review(st.session_state.user_id, st.session_state.get("value_review_completed_key"))
 
     # モード未選択
-    if st.session_state.app_mode is None:
+    if st.session_state.edit_profile:
+        show_edit_profile_page()
+    elif st.session_state.app_mode is None:
         show_mode_selection_page()
 
     # ニュース推薦・意見訂正モード

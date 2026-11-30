@@ -24,8 +24,8 @@ class DeploymentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             auth.password_hash("short")
 
-    def test_ownership_and_sharing_never_grant_write_access(self):
-        with patch.object(access, "in_web_session", return_value=True), patch.object(access, "actor", return_value="P1"), patch.object(access, "shared_partner_ids", return_value=["P2"]):
+    def test_registered_persona_reads_never_grant_write_access(self):
+        with patch.object(access, "in_web_session", return_value=True), patch.object(access, "actor", return_value="P1"), patch("database.user_exists", side_effect=lambda uid: uid == "P2"):
             access.require_owner("P1", write=True)
             with self.assertRaises(PermissionError):
                 access.require_owner("P2")
@@ -112,7 +112,9 @@ st.session_state["admin_after"] = is_admin()
         with patch("database.get_spreadsheet", side_effect=AssertionError("unexpected DB request")):
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
         self.assertFalse(app.exception)
-        self.assertTrue(any(t.label == "ログインコード" for t in app.text_input))
+        self.assertEqual([t.label for t in app.text_input], ["参加者ID"])
+        self.assertEqual([b.label for b in app.main.button], ["ログイン"])
+        self.assertTrue(any("本人確認なし" in t.value for t in app.caption))
 
     def test_gemini_supports_dialogue_analysis_schema(self):
         from llm import gemini_client

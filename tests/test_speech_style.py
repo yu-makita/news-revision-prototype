@@ -67,6 +67,39 @@ st.session_state["result"] = result
             self.assertIn("断定を避ける", render.call_args.args[2])
         self.assertTrue(all(prompt == prompts[0] for prompt in prompts))
 
+    def test_all_presets_supply_examples_and_expression_only_instructions(self):
+        from speech_style import speech_style_prompt
+        for style, (_, example, instruction) in PRESETS.items():
+            with self.subTest(style=style):
+                prompt = speech_style_prompt(style, "敬語にする", current_overrides="今はタメ口にする")
+                self.assertIn(example, prompt)
+                self.assertIn(instruction, prompt)
+                self.assertIn("口調だけを参考", prompt)
+                self.assertIn("現在の対話中訂正を優先", prompt)
+                self.assertIn("新しい意見や理由を追加しない", prompt)
+                self.assertIn("相手の話し方を自分の話し方として採用しない", prompt)
+                self.assertIn("【本人の過去の話し方訂正】\n敬語にする", prompt)
+                self.assertIn("【本人の現在の対話中の話し方訂正】\n今はタメ口にする", prompt)
+        frank = speech_style_prompt("frank")
+        for phrase in ("タメ口・常体", "です・ます調は原則使用しない", "〜だよね", "〜かな", "〜と思うな", "すべての語尾を同じ形にしない", "無理に若者言葉やスラングを使わない"):
+            self.assertIn(phrase, frank)
+
+    def test_each_speaker_has_separate_preset_and_correction_priority(self):
+        import dialogue_generator as generator
+        prompts = []
+        for uid, style, past, current in (("P1", "frank", "敬語にする", "タメ口に戻す"),
+                                          ("P2", "dialect", "方言は控えめに", "")):
+            corrections = [{"msg_id": "msg_1", "final_type": "style", "correction_text": current}] if current else []
+            with patch.object(generator, "call_llm", return_value="安全なら検討する。"), patch("llm.call_llm", return_value="調整済み") as adjust:
+                generator.generate_dialogue_turn(uid, {"profile": {"speech_style_id": style}, "style_instructions": [past]},
+                                                 {"text": "技術導入"}, [], corrections)
+                prompts.append(adjust.call_args.args[0])
+            self.assertIn(PRESETS[style][1], prompts[-1])
+            self.assertIn(past, prompts[-1])
+        self.assertIn("【本人の現在の対話中の話し方訂正】\nタメ口に戻す", prompts[0])
+        self.assertNotIn("タメ口に戻す", prompts[1])
+        self.assertNotIn("方言は控えめに", prompts[0])
+
     def test_review_analysis_does_not_depend_on_style_and_raw_inputs_stay_intact(self):
         import review_generator as generator
         prompts = []
@@ -98,6 +131,7 @@ import streamlit as st
 from unittest.mock import patch
 from pages.register_page import show_register_page
 def register(profile, request_id, access_code=None):
+    st.session_state["registered_with_access_code"] = access_code
     st.session_state["saved_profile"] = profile
     return "P1"
 if "saved_profile" not in st.session_state:
@@ -105,12 +139,13 @@ if "saved_profile" not in st.session_state:
         show_register_page()
 '''
         app = AppTest.from_string(registration, default_timeout=30).run()
+        app.text_input(key="basic_profile_new_display_name").set_value("登録テスト").run()
         app.button(key="speech_card_registration_speech_style_frank").click().run()
-        app.text_input(key="registration_login_code").set_value("test-login-code-123").run()
-        app.text_input(key="registration_login_confirmation").set_value("test-login-code-123").run()
+        self.assertFalse(any("ログインコード" in t.label for t in app.text_input))
         next(b for b in app.button if b.label == "登録する").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["saved_profile"]["speech_style_id"], "frank")
+        self.assertIsNone(app.session_state["registered_with_access_code"])
         profile = '''
 import streamlit as st
 from unittest.mock import patch
@@ -124,6 +159,7 @@ if "saved_profile" not in st.session_state:
         show_edit_profile_page()
 '''
         app = AppTest.from_string(profile, default_timeout=30).run()
+        app.text_input(key="basic_profile_P1_display_name").set_value("編集テスト").run()
         app.button(key="speech_card_profile_speech_style_P1_dialect").click().run()
         next(b for b in app.button if b.label == "変更を保存").click().run()
         self.assertFalse(app.exception)

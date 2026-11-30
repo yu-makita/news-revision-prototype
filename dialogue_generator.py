@@ -72,6 +72,8 @@ def generate_dialogue_turn(
         f"協調性={big5.get('agreeableness', '-')}, 誠実性={big5.get('conscientiousness', '-')}, "
         f"情緒性={big5.get('emotionality', '-')}, 開放性={big5.get('creativity', '-')}"
     )
+    from basic_profile import background_text
+    profile_text += "\n" + background_text(profile)
 
     # 過去の話題特化の意見・訂正
     topic_mems = speaker_persona.get("topic_memories", [])
@@ -200,10 +202,12 @@ def generate_dialogue_turn(
         content = content.split(":", 1)[-1].strip()
 
     from speech_style import apply_speech_style
-    style_overrides = style_memory_text + "\n" + "\n".join(
+    current_style_overrides = "\n".join(
         c.get("correction_text", "") for c in latest_session_corrections(session_corrections)
         if correction_type(c) == "style")
-    content = apply_speech_style(content, speech_style_id if speech_style_id is not None else profile.get("speech_style_id"), style_overrides)
+    content = apply_speech_style(
+        content, speech_style_id if speech_style_id is not None else profile.get("speech_style_id"),
+        style_memory_text, current_overrides=current_style_overrides)
 
     total_elapsed = time.perf_counter() - total_start_time
 

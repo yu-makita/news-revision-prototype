@@ -52,6 +52,10 @@ def show_edit_profile_page():
             use_container_width=True,
         ):
 
+            if not edited_profile.get("display_name", "").strip():
+                st.error("氏名・表示名を入力してください。")
+                return
+
             success = update_user(
                 st.session_state.user_id,
                 edited_profile,

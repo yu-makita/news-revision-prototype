@@ -150,6 +150,32 @@ class PostgresDatabase:
                 return initial_profile()
             return row[0] if row else initial_profile()
 
+    def get_basic_profile(self, user_id):
+        from access_control import require_owner
+        from basic_profile import FIELDS
+        from psycopg.errors import UndefinedColumn
+        require_owner(user_id)
+        with self.connection() as conn:
+            try:
+                with conn.transaction():
+                    row = conn.execute("SELECT display_name,affiliation,position FROM app.participants WHERE user_id=%s",
+                                       (user_id.strip().upper(),)).fetchone()
+            except UndefinedColumn:
+                return dict.fromkeys(FIELDS, "")  # Read compatibility before additive migration.
+        return dict(zip(FIELDS, row)) if row else dict.fromkeys(FIELDS, "")
+
+    def save_basic_profile(self, user_id, profile):
+        from access_control import require_owner
+        from basic_profile import profile_fields
+        require_owner(user_id, write=True)
+        current = self.get_basic_profile(user_id)
+        fields = profile_fields(dict(current, **profile))
+        with self.transaction() as conn:
+            row = conn.execute("""UPDATE app.participants SET display_name=%s,affiliation=%s,position=%s
+                WHERE user_id=%s RETURNING user_id""", (*fields.values(), user_id.strip().upper())).fetchone()
+            if row is None:
+                raise ValueError("プロフィールの保存先が見つかりません。")
+
     def save_speech_style(self, user_id, style_id):
         from access_control import require_owner
         require_owner(user_id, write=True)

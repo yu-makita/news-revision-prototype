@@ -9,7 +9,7 @@ PostgreSQL および Pinecone との接続・データ取得・保存の境界�
 - 対話開始時に、話題特化の記憶と話題横断の一般的価値観・判断傾向の両方を取得可能にする。
 """
 from performance_metrics import timed
-from access_control import shared_persona_read, in_web_session, shared_partner_ids
+from access_control import shared_persona_read, dialogue_partner_profiles
 from correction_jobs import atomic_deferred_save
 
 import time
@@ -36,7 +36,7 @@ def get_available_partner_users(
         use_mock: Trueの場合のみテスト用ダミーデータを返す。通常時はFalse。
 
     Returns:
-        list[dict]: [{"user_id": "P0002", "label": "P0002 (30代 / エンジニア)"}, ...]
+        list[dict]: [{"user_id": "P0002", "label": "対話相手 P0002"}, ...]
 
     Raises:
         Exception: 通常モードでデータ取得に失敗した場合は自動切り替えせず例外を発生させる。
@@ -50,32 +50,10 @@ def get_available_partner_users(
         ]
         return [u for u in dummy_users if u["user_id"] != current_user_id]
 
-    if in_web_session():
-        return [{"user_id": uid, "label": f"対話相手 {uid}"} for uid in shared_partner_ids(current_user_id)]
-
     try:
-        spreadsheet = get_spreadsheet()
-        sheet = spreadsheet.worksheet("users")
-        records = sheet.get_all_records()
-
-        partner_list = []
-        for r in records:
-            uid = str(r.get("user_id", "")).strip().upper()
-            if not uid or uid == current_user_id.strip().upper():
-                continue
-
-            age = r.get("age", "年代不明")
-            occ = r.get("occupation", "職業不明")
-            pref = r.get("prefecture", "")
-            label = f"{uid} ({age} / {occ}" + (f" / {pref})" if pref else ")")
-
-            partner_list.append({
-                "user_id": uid,
-                "label": label,
-                "profile": r,
-            })
-
-        return partner_list
+        from basic_profile import partner_label
+        return [{"user_id": row["user_id"], "label": partner_label(row["user_id"], row)}
+                for row in dialogue_partner_profiles(current_user_id)]
 
     except Exception as e:
         # モックへ自動切り替えせず、呼び出し元にエラーを明示的に通知する

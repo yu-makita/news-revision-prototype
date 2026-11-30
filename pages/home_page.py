@@ -309,7 +309,10 @@ def show_home_page():
         interests_str = ", ".join(interests_list) if interests_list else "未登録"
         big5 = current_user.get("big5", {})
 
-        with st.expander(f"👤 参加者情報: {st.session_state.user_id} (クリックで確認)", expanded=False):
+        name = current_user.get("display_name") or st.session_state.user_id
+        with st.expander(f"👤 {name}（{st.session_state.user_id}）", expanded=False):
+            from basic_profile import partner_label
+            st.write(partner_label(st.session_state.user_id, current_user))
             st.write(f"**興味のある分野**：{interests_str}")
             b_cols = st.columns(5)
             b_cols[0].metric("外向性", big5.get("extraversion", "-"))

@@ -57,10 +57,12 @@ async function main() {
   if (jobsMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/003_correction_jobs.sql'), 'utf8'));
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/004_speech_style_profiles.sql'), 'utf8'));
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/005_participant_credentials.sql'), 'utf8'));
+  await db.exec(await fs.readFile(path.join(root, 'migration_tools/006_basic_profiles.sql'), 'utf8'));
   server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55437, inspect: false, debug: false, maxConnections: 4 });
   await server.start();
   step = 'python_runtime_tests';
-  const testModule = process.argv[3] === 'access' ? 'migration_tools.integration.access_tests'
+  const testModule = process.argv[3] === 'profile' ? 'migration_tools.integration.profile_tests'
+    : process.argv[3] === 'access' ? 'migration_tools.integration.access_tests'
     : process.argv[3] === 'speech' ? 'migration_tools.integration.speech_tests'
     : jobsMode ? 'migration_tools.integration.outbox_tests'
     : process.argv[3] === 'pool' ? 'migration_tools.integration.pool_tests'

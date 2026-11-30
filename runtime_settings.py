@@ -47,7 +47,7 @@ def validate_public_configuration():
         raise ValueError("公開用のRAG・後続処理設定を確認してください。")
     if setting("LLM_PROVIDER", "groq") not in ("groq", "gemini"):
         raise ValueError("公開環境ではGroqまたはGeminiを選択してください。")
-    if any(len(setting(k, "")) < 16 for k in ("ADMIN_ACCESS_CODE", "REGISTRATION_INVITE_CODE")):
+    if not setting("ADMIN_ACCESS_CODE", "") or len(setting("REGISTRATION_INVITE_CODE", "")) < 16:
         raise ValueError("公開用の管理者コード・登録招待コードを設定してください。")
     if setting("ADMIN_ACCESS_CODE") == setting("REGISTRATION_INVITE_CODE"):
         raise ValueError("管理者用と参加者招待用には異なるコードを設定してください。")

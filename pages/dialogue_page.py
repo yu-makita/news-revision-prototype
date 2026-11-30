@@ -14,6 +14,7 @@ import time
 import textwrap
 import streamlit as st
 import uuid
+from html import escape
 
 from ui_common import inject_custom_css
 from dialogue_data_interface import (
@@ -187,7 +188,7 @@ def _render_setup_screen(current_user_id: str):
         available_partners = get_available_partner_users(current_user_id=current_user_id, use_mock=False)
     except Exception as e:
         st.error(f'対話相手の一覧を取得できませんでした：詳細は管理者にお問い合わせください。')
-        st.caption("※Google Sheetsの接続状態をご確認ください。テスト用モックを使用する場合は管理者に連絡してください。")
+        st.caption("登録ユーザーを取得できません。管理者にDBの接続状態を確認してください。")
         return
 
     if not available_partners:
@@ -353,7 +354,7 @@ def _render_chat_screen(current_user_id: str):
         'padding: 12px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center;">'
         f'<div><span style="font-size: 12px; font-weight: 700; color: #4F46E5;">対話テーマ:</span> '
         f'<strong style="font-size: 14.5px; color: #1F2937;">{topic_data.get("text", "")}</strong></div>'
-        f'<span style="font-size: 12.5px; color: #475569;">対話相手: {partner_label}</span>'
+        f'<span style="font-size: 12.5px; color: #475569;">対話相手: {escape(partner_label)}</span>'
         '</div>'
     )
     st.markdown(topic_header_html, unsafe_allow_html=True)
