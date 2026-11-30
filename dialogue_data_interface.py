@@ -8,6 +8,9 @@ PostgreSQL および Pinecone との接続・データ取得・保存の境界�
 - モックモード（use_mock=True）は明示的に指定した場合のみ動作し、通常時はエラーをそのまま報告する。
 - 対話開始時に、話題特化の記憶と話題横断の一般的価値観・判断傾向の両方を取得可能にする。
 """
+from performance_metrics import timed
+from access_control import shared_persona_read, in_web_session, shared_partner_ids
+from correction_jobs import atomic_deferred_save
 
 import time
 import streamlit as st
@@ -47,6 +50,9 @@ def get_available_partner_users(
         ]
         return [u for u in dummy_users if u["user_id"] != current_user_id]
 
+    if in_web_session():
+        return [{"user_id": uid, "label": f"対話相手 {uid}"} for uid in shared_partner_ids(current_user_id)]
+
     try:
         spreadsheet = get_spreadsheet()
         sheet = spreadsheet.worksheet("users")
@@ -77,6 +83,9 @@ def get_available_partner_users(
 
 
 # 対話開始時に対象ユーザーのペルソナ情報を取得する関数
+@timed('dialogue.persona')
+@shared_persona_read
+# 処理内容を変更せず所要時間を計測する関数
 def fetch_dialogue_persona(
     user_id: str,
     topic_text: str = "",
@@ -171,6 +180,10 @@ def _extract_hits(search_results) -> list[dict]:
 
 
 # 対話の訂正と価値観評価を各保存先に保存する関数
+@timed('dialogue.save_corrections')
+@timed('correction.mandatory_save')
+@atomic_deferred_save
+# 処理内容を変更せず所要時間を計測する関数
 def save_dialogue_session_result(
     session_id: str,
     user_a_id: str,
@@ -413,8 +426,7 @@ def save_dialogue_session_result(
         save_value_feedback_records(user_a_id, value_records)
 
     print(
-        f"[Dialogue] セッション {session_id}: "
-        f"{saved_count}件の対話訂正をPineconeに保存しました。"
+        f"[Dialogue] {saved_count}件の対話訂正を保存しました。"
     )
 
     return True

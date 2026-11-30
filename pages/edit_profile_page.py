@@ -58,6 +58,7 @@ def show_edit_profile_page():
             )
 
             if success:
+                st.session_state.pop(f"profile_speech_style_{st.session_state.user_id}", None)
 
                 # プロフィール変更前の推薦結果は消す
                 st.session_state.recommendation_result = None

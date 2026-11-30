@@ -1,4 +1,5 @@
 """本人の選択だけで訂正種類を扱い、原本と現在版を分離する。"""
+from performance_metrics import timed
 from value_models import now_iso, stable_id
 
 CORRECTION_TYPES = {"value": "価値観・判断基準", "style": "話し方・言葉遣い", "content": "発言内容・知識・経験"}
@@ -88,6 +89,8 @@ def is_current_record(record, current):
 
 
 # 新しい訂正内容と本人の分類を履歴へ追記して同期する関数
+@timed('correction.revise')
+# 処理内容を変更せず所要時間を計測する関数
 def revise_correction(user_id, correction_id, final_type, corrected_text, *, expected_revision_id,
                       input_form="replacement", confirmed_value=False, store=None):
     from value_store import ValueStore, STORE_LOCK
@@ -125,6 +128,11 @@ def revise_correction(user_id, correction_id, final_type, corrected_text, *, exp
                         "feedback_id": stable_id("revision-feedback", user_id, revision_id), "created_at": root["updated_at"]}
                 value = individual_from_feedback(item, root)
                 store.stage("individual_values", value)
+        from correction_jobs import deferred_enabled, enqueue_revision, validate_deferred_configuration
+        if deferred_enabled():
+            validate_deferred_configuration()
+            report = enqueue_revision(store, root)
+            return {"revision_id": revision_id, "sync": report}
     # 原本をCOMMITした後に同期する。外部APIの失敗で編集履歴を失わない。
     report = store.sync(user_id)
     return {"revision_id": revision_id, "sync": report}

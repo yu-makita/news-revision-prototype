@@ -12,15 +12,23 @@ LLM_PROVIDER = os.getenv(
 
 
 if LLM_PROVIDER == "groq":
-    from .groq_client import call_llm
+    from .groq_client import call_llm as _provider_call
 
 elif LLM_PROVIDER == "ollama":
-    from .ollama_client import call_llm
+    from .ollama_client import call_llm as _provider_call
 
 elif LLM_PROVIDER == "gemini":
-    from .gemini_client import call_llm
+    from .gemini_client import call_llm as _provider_call
 
 else:
     raise ValueError(
         f"未対応のLLM_PROVIDERです: {LLM_PROVIDER}"
     )
+
+
+def call_llm(*args, **kwargs):
+    try:
+        return _provider_call(*args, **kwargs)
+    except Exception:
+        # SDK errors may contain request URLs, credentials or prompt fragments.
+        raise RuntimeError("AIサービスの処理に失敗しました。時間をおいて再試行してください。") from None

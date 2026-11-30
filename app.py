@@ -1,4 +1,7 @@
 import streamlit as st
+from runtime_settings import bootstrap_streamlit, validate_public_configuration
+bootstrap_streamlit()
+from participant_ui import render_mode_switch, is_user_mode
 from pages.login_page import show_login_page
 from pages.register_page import show_register_page
 from pages.home_page import show_home_page
@@ -6,7 +9,7 @@ from pages.edit_profile_page import show_edit_profile_page
 from pages.avatar_page import show_avatar_page
 from pages.mode_selection_page import show_mode_selection_page
 from pages.dialogue_page import show_dialogue_page
-from pages.value_review import render_common_value_review
+from pages.value_review import render_common_value_review, render_deferred_status
 from pages.correction_ui import render_correction_editor
 
 
@@ -19,18 +22,18 @@ st.set_page_config(
     layout="wide",
 )
 
-# Streamlit標準のページナビゲーションを非表示にする
-st.markdown(
-    """
-    <style>
-    [data-testid="stSidebar"] {
-        display: none;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+try:
+    validate_public_configuration()
+except Exception:
+    st.error("公開設定が未完了です。管理者がSecretsと接続設定を確認してください。")
+    st.stop()
 
+from access_control import actor
+if st.session_state.get("user_id") and actor() is None:
+    st.session_state.clear()
+from participant_auth import render_admin_access
+render_admin_access()
+render_mode_switch()
 
 # ==========================================
 # アプリ全体のアクセントカラー
@@ -113,7 +116,9 @@ else:
     if save_notice and save_notice["user_id"] == st.session_state.user_id:
         st.success(save_notice["message"])
 
-    render_correction_editor(st.session_state.user_id)
+    if not is_user_mode():
+        render_deferred_status(st.session_state.user_id)
+        render_correction_editor(st.session_state.user_id)
     render_common_value_review(st.session_state.user_id, st.session_state.get("value_review_completed_key"))
 
     # モード未選択

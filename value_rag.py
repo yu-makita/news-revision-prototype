@@ -1,4 +1,5 @@
 """本人の種類選択とPostgreSQLの原本・現在版を優先するRAG境界。"""
+from performance_metrics import timed
 import re
 from pinecone_client import search_memories, response_dict
 from value_models import SCHEMA_VERSION, USABLE_STATUSES, rating_code, searchable_text
@@ -26,6 +27,8 @@ def legacy_value_text(fields):
 
 
 # 現在版だけの具体的訂正・個別価値観・共通価値観を取得する関数
+@timed('rag.retrieve')
+# 処理内容を変更せず所要時間を計測する関数
 def fetch_value_rag(user_id, topic_text, top_k=5, include_corrections=True, store=None):
     result = {"topic_memories": [], "individual_values": [], "common_values": [], "general_values": [], "style_instructions": []}
     if not schema_enabled():

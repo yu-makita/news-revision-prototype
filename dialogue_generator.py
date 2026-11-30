@@ -4,6 +4,7 @@
 2人のユーザーデータ、過去の意見・価値観記憶、および対話中の訂正内容に基づいて、
 1クリックごとに次の1発言（2〜4文）を生成する。
 """
+from performance_metrics import timed
 
 import time
 import textwrap
@@ -13,6 +14,8 @@ from correction_types import (correction_type, input_kind, effective_message_tex
 
 
 # 1発言を生成する関数
+@timed('dialogue.generate_turn')
+# 処理内容を変更せず所要時間を計測する関数
 def generate_dialogue_turn(
     speaker_user_id: str,
     speaker_persona: dict,
@@ -22,6 +25,7 @@ def generate_dialogue_turn(
     max_output_tokens: int = 300,
     temperature: float = 0.4,
     history_limit: int = 6,
+    speech_style_id: str | None = None,
 ) -> dict:
     """
     発言者のペルソナ情報、話題、対話履歴、および本人の訂正履歴をもとに次の1発言を生成する。
@@ -187,13 +191,19 @@ def generate_dialogue_turn(
         temperature=temperature,
         max_completion_tokens=max_output_tokens,
     )
-    print(f"[LLM出力] 上限={max_output_tokens}, 文字数={len(raw_response)}, 内容={repr(raw_response)}")
+    print(f"[LLM出力] 上限={max_output_tokens}, 文字数={len(raw_response)}")
     llm_elapsed = time.perf_counter() - llm_start_time
 
     # 整形（不要な引用符や話者名の除去）
     content = raw_response.strip().strip('"').strip("「").strip("」")
     if content.startswith(f"{speaker_user_id}:") or content.startswith(f"{speaker_user_id}："):
         content = content.split(":", 1)[-1].strip()
+
+    from speech_style import apply_speech_style
+    style_overrides = style_memory_text + "\n" + "\n".join(
+        c.get("correction_text", "") for c in latest_session_corrections(session_corrections)
+        if correction_type(c) == "style")
+    content = apply_speech_style(content, speech_style_id if speech_style_id is not None else profile.get("speech_style_id"), style_overrides)
 
     total_elapsed = time.perf_counter() - total_start_time
 
@@ -204,6 +214,8 @@ def generate_dialogue_turn(
     }
 
 # 対話中の訂正から最大2件を選び、予測のずれの理由と価値観を推定する関数
+@timed('values.individual.extract')
+# 処理内容を変更せず所要時間を計測する関数
 def analyze_dialogue_corrections(
     topic_data: dict,
     messages: list[dict],

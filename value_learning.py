@@ -1,4 +1,5 @@
 """訂正完了時の個別価値観保存と共通価値観候補の本人確認。"""
+from performance_metrics import Span, timed
 import json
 import os
 from value_models import (SCHEMA_VERSION, RATINGS, USABLE_STATUSES, rating_code,
@@ -13,8 +14,15 @@ def schema_enabled():
 
 
 # 訂正原本と全評価を保存して検索用データを同期する関数
+@timed('values.individual.persist')
+# 処理内容を変更せず所要時間を計測する関数
 def persist_learning(correction, feedback_items, user_added="", store=None):
     store = store or ValueStore()
+    from correction_jobs import deferred_enabled, enqueue_revision
+    deferred = deferred_enabled()
+    if deferred:
+        from correction_jobs import validate_deferred_configuration
+        validate_deferred_configuration()
     with store.transaction():
         persisted = store.stage("correction_evidence", correction)
         # 再試行時の時刻を原本に合わせる。
@@ -44,7 +52,10 @@ def persist_learning(correction, feedback_items, user_added="", store=None):
                     raise ValueError("既存の評価原本と個別価値観の内容が一致しません。")
                 item["feedback_id"] = saved_feedback["feedback_id"]
                 item["created_at"] = saved_feedback.get("created_at", "")
-            store.stage("individual_values", individual_from_feedback(item, correction))
+            with Span('values.individual.db_save'):
+                store.stage("individual_values", individual_from_feedback(item, correction))
+        if deferred:
+            return enqueue_revision(store, persisted)
     report = store.sync(correction["user_id"])
     if report["failed"]:
         raise RuntimeError("PostgreSQLの原本は保存済みです。検索用データの同期を再試行してください: " + json.dumps(report["errors"], ensure_ascii=False))
@@ -52,6 +63,8 @@ def persist_learning(correction, feedback_items, user_added="", store=None):
 
 
 # ニュースの選択・訂正原文・確認済み最終文章を分離して保存する関数
+@timed('news.correction_persist')
+# 処理内容を変更せず所要時間を計測する関数
 def persist_news_learning(*, user_id, correction_id, session_id, news, prediction,
                           response, review, final_opinion, final_reason, feedback_items,
                           user_added="", store=None):
@@ -76,6 +89,8 @@ def persist_news_learning(*, user_id, correction_id, session_id, news, predictio
 
 
 # 共通候補抽出用に原文の根拠をユーザーごとに整理する関数
+@timed('values.common.evidence_read')
+# 処理内容を変更せず所要時間を計測する関数
 def collect_common_evidence(store, user_id):
     evidence = {}
     current = effective_corrections(store, user_id)
@@ -103,6 +118,8 @@ def collect_common_evidence(store, user_id):
 
 
 # 複数の独立した訂正を根拠とする未確認共通価値観候補を生成する関数
+@timed('values.common.extract_save')
+# 処理内容を変更せず所要時間を計測する関数
 def generate_common_candidates(user_id, store=None, llm_fn=None):
     store = store or ValueStore()
     evidence = collect_common_evidence(store, user_id)
@@ -147,13 +164,16 @@ def generate_common_candidates(user_id, store=None, llm_fn=None):
         candidates.append(row)
     # 全件の内容を検証してから保存する。既存の本人評価は上書きしない。
     existing_ids = {r["common_value_id"] for r in existing}
-    for row in candidates:
-        if row["common_value_id"] not in existing_ids:
-            store.put("common_values", row)
+    with store.transaction():
+        for row in candidates:
+            if row["common_value_id"] not in existing_ids:
+                with Span('values.common.db_save'):
+                    store.put("common_values", row)
     return candidates
 
 
 # 共通候補への本人の評価履歴と現在の確認状態を保存する関数
+@timed('values.common.confirm_save')
 @atomic_value_operation
 # 対象のデータ操作を実行する関数
 def confirm_common_value(user_id, common_value_id, rating, correction="", store=None):

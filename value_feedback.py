@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """ニュースと対話の価値観フィードバックを既存形式で組み立てる。"""
+from performance_metrics import timed
 
 from pinecone_client import save_memory
 
@@ -109,6 +110,8 @@ def build_value_feedback_records(
 
 
 # 組み立て済みの価値観をログイン本人のNamespaceに保存する関数
+@timed('values.feedback_persist')
+# 処理内容を変更せず所要時間を計測する関数
 def save_value_feedback_records(user_id, records):
     if not isinstance(user_id, str) or not user_id.strip():
         raise ValueError("保存先のユーザーIDがありません。")

@@ -1,4 +1,5 @@
 import streamlit as st
+from speech_style import render_speech_style_cards
 
 def show_user_registration_form():
 
@@ -124,7 +125,9 @@ def show_user_registration_form():
             format_func=format_big5,
         )
 
+    speech_style_id = render_speech_style_cards("registration_speech_style")
     user_profile = {
+        "speech_style_id": speech_style_id,
         "age": age,
         "gender": gender,
         "occupation": occupation,
@@ -305,7 +308,10 @@ def show_user_edit_form(current_user):
     with col5:
         creativity = big5_input("創造性", "creativity")
 
+    speech_style_id = render_speech_style_cards(
+        f"profile_speech_style_{st.session_state.get('user_id', '')}", current_user.get("speech_style_id", "neutral"))
     return {
+        "speech_style_id": speech_style_id,
         "age": age,
         "gender": gender,
         "occupation": occupation,

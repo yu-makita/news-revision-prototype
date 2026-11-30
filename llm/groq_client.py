@@ -1,4 +1,5 @@
 import os
+from performance_metrics import Span, timed
 
 from dotenv import load_dotenv
 from groq import Groq
@@ -13,6 +14,8 @@ GROQ_MODEL = os.getenv(
 
 
 # Groq APIを使ってLLMを呼び出す関数
+@timed('llm.groq')
+# Groq応答の生成と検証を計測する関数
 def call_llm(
     prompt: str,
     json_mode: bool = False,
@@ -31,7 +34,7 @@ def call_llm(
         )
 
     client = Groq(
-        api_key=api_key
+        api_key=api_key, timeout=60., max_retries=0,
     )
 
 
@@ -86,7 +89,13 @@ def call_llm(
     api_start = time.perf_counter()
 
     try:
-        response = client.chat.completions.create(**request_params)
+        with Span('groq.request', api='groq') as measurement:
+            response = client.chat.completions.create(**request_params)
+            usage_timings = getattr(response, 'usage', None)
+            measurement.record_timings(queue_seconds=getattr(usage_timings, 'queue_time', None),
+                prompt_seconds=getattr(usage_timings, 'prompt_time', None),
+                inference_seconds=getattr(usage_timings, 'completion_time', None),
+                server_total_seconds=getattr(usage_timings, 'total_time', None))
     except Exception as e:
         if json_schema is not None:
             raise RuntimeError(

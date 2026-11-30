@@ -6,6 +6,9 @@
 - STEP 3: 対話の進行（LINE風チャット・1クリック1発言）
 - STEP 4: 本人による発言訂正機能と反映
 """
+from performance_metrics import timed, user_action, mark_action_failed
+from database import get_speech_style
+from correction_jobs import deferred_enabled
 
 import time
 import textwrap
@@ -29,6 +32,8 @@ from value_feedback import RATINGS, validate_value_feedback, preserve_feedback_i
 
 
 # 対話モード画面を表示する関数
+@timed('ui.dialogue_render')
+# 処理内容を変更せず所要時間を計測する関数
 def show_dialogue_page():
     """
     分身AI対話モードの画面制御。
@@ -111,6 +116,8 @@ def _complete_dialogue_exit():
 
 
 # 本人の訂正を評価画面へ引き継いで終了を要求する関数
+@timed('dialogue.end_request', action=True)
+# 終了操作の画面遷移までの時間を計測する関数
 def _request_dialogue_exit(destination):
     if st.session_state.get("dlg_editing_msg_id"):
         st.warning("編集中の発言を確定するか、キャンセルしてから終了してください。")
@@ -179,7 +186,7 @@ def _render_setup_screen(current_user_id: str):
     try:
         available_partners = get_available_partner_users(current_user_id=current_user_id, use_mock=False)
     except Exception as e:
-        st.error(f"対話相手の一覧を取得できませんでした：{e}")
+        st.error(f'対話相手の一覧を取得できませんでした：詳細は管理者にお問い合わせください。')
         st.caption("※Google Sheetsの接続状態をご確認ください。テスト用モックを使用する場合は管理者に連絡してください。")
         return
 
@@ -246,7 +253,7 @@ def _render_setup_screen(current_user_id: str):
                 else:
                     st.warning("保存済みのニュースがありません。自由入力をご利用ください。")
             except Exception as e:
-                st.error(f"ニュース一覧の取得に失敗しました: {e}")
+                st.error(f'ニュース一覧の取得に失敗しました: 詳細は管理者にお問い合わせください。')
 
     else:
         free_text = st.text_area(
@@ -291,42 +298,44 @@ def _render_setup_screen(current_user_id: str):
 
     if st.button("対話を開始する", type="primary", disabled=not can_start, use_container_width=True):
         # 対話ごとに一意のセッションIDを生成
-        st.session_state.dlg_session_id = f"dlg_{uuid.uuid4().hex}"
-        st.session_state.dlg_owner_id = current_user_id
-        st.session_state.dlg_analysis_result = None
-        st.session_state.dlg_save_payload = None
+        with user_action('dialogue.start'):
+            st.session_state.dlg_session_id = f"dlg_{uuid.uuid4().hex}"
+            st.session_state.dlg_owner_id = current_user_id
+            st.session_state.dlg_analysis_result = None
+            st.session_state.dlg_save_payload = None
 
-        st.session_state.dlg_partner_id = selected_partner_id
-        st.session_state.dlg_partner_label = partner_options[selected_partner_id]
-        st.session_state.dlg_topic_data = final_topic_data
+            st.session_state.dlg_partner_id = selected_partner_id
+            st.session_state.dlg_partner_label = partner_options[selected_partner_id]
+            st.session_state.dlg_topic_data = final_topic_data
 
-        with st.spinner("2人のプロフィールと過去の価値観・意見データを読み込んでいます..."):
-            try:
-                # ログインユーザーのペルソナ取得（要件1：話題関連＋話題横断）
-                persona_a = fetch_dialogue_persona(
-                    user_id=current_user_id,
-                    topic_text=final_topic_data.get("text", ""),
-                    use_mock=False,
-                )
-                # 相手ユーザーのペルソナ取得（要件1：話題関連＋話題横断）
-                persona_b = fetch_dialogue_persona(
-                    user_id=selected_partner_id,
-                    topic_text=final_topic_data.get("text", ""),
-                    use_mock=False,
-                )
+            with st.spinner("2人のプロフィールと過去の価値観・意見データを読み込んでいます..."):
+                try:
+                    # ログインユーザーのペルソナ取得（要件1：話題関連＋話題横断）
+                    persona_a = fetch_dialogue_persona(
+                        user_id=current_user_id,
+                        topic_text=final_topic_data.get("text", ""),
+                        use_mock=False,
+                    )
+                    # 相手ユーザーのペルソナ取得（要件1：話題関連＋話題横断）
+                    persona_b = fetch_dialogue_persona(
+                        user_id=selected_partner_id,
+                        topic_text=final_topic_data.get("text", ""),
+                        use_mock=False,
+                    )
 
-                st.session_state.dlg_personas_cache = {
-                    current_user_id: persona_a,
-                    selected_partner_id: persona_b,
-                }
-                # 最初の発言者はログインユーザー（自分）
-                st.session_state.dlg_current_turn_user_id = current_user_id
-                st.session_state.dlg_status = "chat"
-                st.rerun()
+                    st.session_state.dlg_personas_cache = {
+                        current_user_id: persona_a,
+                        selected_partner_id: persona_b,
+                    }
+                    # 最初の発言者はログインユーザー（自分）
+                    st.session_state.dlg_current_turn_user_id = current_user_id
+                    st.session_state.dlg_status = "chat"
+                    st.rerun()
 
-            except Exception as e:
-                # 要件4: エラー発生時は自動モックに逃げず明示的にエラーを表示
-                st.error(f"対話ペルソナの取得に失敗しました：{e}")
+                except Exception as e:
+                    # 要件4: エラー発生時は自動モックに逃げず明示的にエラーを表示
+                    mark_action_failed()
+                    st.error(f'対話ペルソナの取得に失敗しました：詳細は管理者にお問い合わせください。')
 
 
 # =============================================================================
@@ -390,53 +399,56 @@ def _render_chat_screen(current_user_id: str):
 
     # 発言生成処理の実行
     if generate_clicked:
-        st.session_state.dlg_is_generating = True
-        with st.spinner(f"{speaker_tag}の分身AIが発言を考えています..."):
-            try:
-                if st.session_state.get("dlg_persona_refresh_user") == next_speaker_id:
-                    st.session_state.dlg_personas_cache[next_speaker_id] = fetch_dialogue_persona(
-                        next_speaker_id, topic_text=topic_data.get("text", ""))
-                    st.session_state.pop("dlg_persona_refresh_user", None)
-                speaker_persona = st.session_state.dlg_personas_cache.get(next_speaker_id, {})
-                turn_result = generate_dialogue_turn(
-                    speaker_user_id=next_speaker_id,
-                    speaker_persona=speaker_persona,
-                    topic_data=topic_data,
-                    messages=messages,
-                    session_corrections=(
-                        st.session_state.dlg_session_corrections
-                        if is_my_turn
-                        else []
-                    ),
-                    max_output_tokens=st.session_state.dlg_max_tokens,
-                )
+        with user_action('dialogue.continue' if messages else 'dialogue.first_turn'):
+            st.session_state.dlg_is_generating = True
+            with st.spinner(f"{speaker_tag}の分身AIが発言を考えています..."):
+                try:
+                    if st.session_state.get("dlg_persona_refresh_user") == next_speaker_id:
+                        st.session_state.dlg_personas_cache[next_speaker_id] = fetch_dialogue_persona(
+                            next_speaker_id, topic_text=topic_data.get("text", ""))
+                        st.session_state.pop("dlg_persona_refresh_user", None)
+                    speaker_persona = st.session_state.dlg_personas_cache.get(next_speaker_id, {})
+                    turn_result = generate_dialogue_turn(
+                        speaker_user_id=next_speaker_id,
+                        speaker_persona=speaker_persona,
+                        speech_style_id=get_speech_style(next_speaker_id)["preset_id"],
+                        topic_data=topic_data,
+                        messages=messages,
+                        session_corrections=(
+                            st.session_state.dlg_session_corrections
+                            if is_my_turn
+                            else []
+                        ),
+                        max_output_tokens=st.session_state.dlg_max_tokens,
+                    )
 
-                new_msg = {
-                    "msg_id": f"msg_{len(messages) + 1}",
-                    "turn_index": len(messages) + 1,
-                    "speaker_id": next_speaker_id,
-                    "speaker_label": "あなた" if is_my_turn else partner_id,
-                    "is_mine": is_my_turn,
-                    "content": turn_result["content"],
-                    "is_corrected": False,
-                    "correction_text": "",
-                    "llm_elapsed": turn_result["llm_elapsed"],
-                    "total_elapsed": turn_result["total_elapsed"],
-                    "created_at": time.strftime("%H:%M:%S"),
-                }
-                st.session_state.dlg_messages.append(new_msg)
+                    new_msg = {
+                        "msg_id": f"msg_{len(messages) + 1}",
+                        "turn_index": len(messages) + 1,
+                        "speaker_id": next_speaker_id,
+                        "speaker_label": "あなた" if is_my_turn else partner_id,
+                        "is_mine": is_my_turn,
+                        "content": turn_result["content"],
+                        "is_corrected": False,
+                        "correction_text": "",
+                        "llm_elapsed": turn_result["llm_elapsed"],
+                        "total_elapsed": turn_result["total_elapsed"],
+                        "created_at": time.strftime("%H:%M:%S"),
+                    }
+                    st.session_state.dlg_messages.append(new_msg)
 
-                # ターンを相手に交代
-                st.session_state.dlg_current_turn_user_id = (
-                    partner_id if is_my_turn else current_user_id
-                )
+                    # ターンを相手に交代
+                    st.session_state.dlg_current_turn_user_id = (
+                        partner_id if is_my_turn else current_user_id
+                    )
 
-            except Exception as e:
-                st.error(f"発言の生成に失敗しました: {e}")
+                except Exception as e:
+                    mark_action_failed()
+                    st.error(f'発言の生成に失敗しました: 詳細は管理者にお問い合わせください。')
 
-            finally:
-                st.session_state.dlg_is_generating = False
-                st.rerun()
+                finally:
+                    st.session_state.dlg_is_generating = False
+                    st.rerun()
 
 
 # チャット吹き出しを描画する関数
@@ -539,26 +551,27 @@ def _render_correction_input_box():
         col_save, col_cancel = st.columns([1, 1])
         with col_save:
             if st.button("訂正を確定する", type="primary", use_container_width=True):
-                if selection["final_type"] == "unknown":
-                    st.warning("訂正種類を選択してください。")
-                    return
-                if new_correction.strip():
-                    st.session_state.dlg_analysis_result = None
-                    target_msg.update(selection)
-                    target_msg["is_corrected"] = True
-                    target_msg["correction_text"] = new_correction.strip()
+                with user_action('dialogue.correct'):
+                    if selection["final_type"] == "unknown":
+                        st.warning("訂正種類を選択してください。")
+                        return
+                    if new_correction.strip():
+                        st.session_state.dlg_analysis_result = None
+                        target_msg.update(selection)
+                        target_msg["is_corrected"] = True
+                        target_msg["correction_text"] = new_correction.strip()
 
-                    # セッション訂正リストに追加（要件3：古い訂正も全て保持）
-                    st.session_state.dlg_session_corrections.append({
-                        "msg_id": target_msg_id,
-                        "original_snippet": target_msg["content"][:40],
-                        "correction_text": new_correction.strip(),
-                        "timestamp": time.time(), **selection,
-                    })
-                    st.success("訂正内容を保存しました。次の発言から反映されます。")
+                        # セッション訂正リストに追加（要件3：古い訂正も全て保持）
+                        st.session_state.dlg_session_corrections.append({
+                            "msg_id": target_msg_id,
+                            "original_snippet": target_msg["content"][:40],
+                            "correction_text": new_correction.strip(),
+                            "timestamp": time.time(), **selection,
+                        })
+                        st.success("訂正内容を保存しました。次の発言から反映されます。")
 
-                st.session_state.dlg_editing_msg_id = None
-                st.rerun()
+                    st.session_state.dlg_editing_msg_id = None
+                    st.rerun()
 
         with col_cancel:
             if st.button("キャンセル", use_container_width=True):
@@ -568,22 +581,25 @@ def _render_correction_input_box():
 # 対話終了後の価値観分析と本人による評価を表示して保存する関数
 def _render_analysis_screen():
     st.subheader("対話の訂正内容と価値観の分析")
-    st.caption("GoogleスプレッドシートとPineconeへの保存が完了してから、選択した画面へ移動します。")
+    st.caption("訂正と本人評価を先にPostgreSQLへ保存し、検索への反映は後続処理で行います。"
+               if deferred_enabled() else "GoogleスプレッドシートとPineconeへの保存が完了してから、選択した画面へ移動します。")
     if st.session_state.dlg_analysis_result is None:
-        with st.spinner("訂正内容から価値観・判断傾向を分析しています..."):
-            try:
-                st.session_state.dlg_analysis_result = analyze_dialogue_corrections(
-                    topic_data=st.session_state.dlg_topic_data,
-                    messages=st.session_state.dlg_messages,
-                    corrections=st.session_state.dlg_session_corrections,
-                    max_items=2,
-                    current_user_id=st.session_state.user_id,
-                )
-            except Exception as e:
-                st.error(f"価値観分析に失敗しました: {e}")
-                if st.button("分析を再試行"):
-                    st.rerun()
-                return
+        with user_action('dialogue.end_analysis'):
+            with st.spinner("訂正内容から価値観・判断傾向を分析しています..."):
+                try:
+                    st.session_state.dlg_analysis_result = analyze_dialogue_corrections(
+                        topic_data=st.session_state.dlg_topic_data,
+                        messages=st.session_state.dlg_messages,
+                        corrections=st.session_state.dlg_session_corrections,
+                        max_items=2,
+                        current_user_id=st.session_state.user_id,
+                    )
+                except Exception as e:
+                    mark_action_failed()
+                    st.error(f'価値観分析に失敗しました: 詳細は管理者にお問い合わせください。')
+                    if st.button("分析を再試行"):
+                        st.rerun()
+                    return
 
     if st.session_state.get("dlg_save_error"):
         st.error(st.session_state.dlg_save_error)
@@ -641,42 +657,47 @@ def _render_analysis_screen():
         })
 
     if st.button("評価結果を保存して終了する", type="primary", use_container_width=True):
-        try:
-            if st.session_state.get("dlg_owner_id") != st.session_state.user_id:
-                raise ValueError("ログイン本人と対話の所有者が一致しません。")
-            for item in (st.session_state.dlg_save_payload if locked else feedback):
-                validate_value_feedback(item["feedback_items"])
+        with user_action('dialogue.end_save'):
+            try:
+                if st.session_state.get("dlg_owner_id") != st.session_state.user_id:
+                    raise ValueError("ログイン本人と対話の所有者が一致しません。")
+                for item in (st.session_state.dlg_save_payload if locked else feedback):
+                    validate_value_feedback(item["feedback_items"])
 
-        except ValueError as e:
-            st.warning(str(e))
-            return
-        if not locked:
-            # 一部の書き込みだけ成功しても、同じ確定内容と固定IDで再試行する。
-            st.session_state.dlg_save_payload = feedback
-        try:
-            saved = save_dialogue_session_result(
-                session_id=st.session_state.dlg_session_id,
-                user_a_id=st.session_state.user_id,
-                user_b_id=st.session_state.dlg_partner_id,
-                topic_data=st.session_state.dlg_topic_data,
-                messages=st.session_state.dlg_messages,
-                corrections=st.session_state.dlg_session_corrections,
-                analysis_feedback=st.session_state.dlg_save_payload,
-            )
-            if not saved:
-                raise RuntimeError("保存の完了を確認できませんでした。")
-        except Exception as e:
-            st.session_state.dlg_save_error = f"評価結果の保存に失敗しました: {e}"
-            st.error(st.session_state.dlg_save_error)
-            st.warning("入力内容と対話データは保持されています。保存ボタンで再試行してください。")
+            except ValueError as e:
+                mark_action_failed()
+                st.warning(str(e))
+                return
             if not locked:
-                st.rerun()
-            return
-        # 再実行をまたいで移動先の画面に保存完了を表示する。
-        st.session_state.save_completion_notice = {
-            "user_id": st.session_state.user_id,
-            "message": "保存を終了しました。",
-        }
-        if any(c.get("final_type") == "value" for c in st.session_state.dlg_session_corrections):
-            st.session_state.value_review_completed_key = st.session_state.dlg_session_id
-        _complete_dialogue_exit()
+                # 一部の書き込みだけ成功しても、同じ確定内容と固定IDで再試行する。
+                st.session_state.dlg_save_payload = feedback
+            try:
+                saved = save_dialogue_session_result(
+                    session_id=st.session_state.dlg_session_id,
+                    user_a_id=st.session_state.user_id,
+                    user_b_id=st.session_state.dlg_partner_id,
+                    topic_data=st.session_state.dlg_topic_data,
+                    messages=st.session_state.dlg_messages,
+                    corrections=st.session_state.dlg_session_corrections,
+                    analysis_feedback=st.session_state.dlg_save_payload,
+                )
+                if not saved:
+                    raise RuntimeError("保存の完了を確認できませんでした。")
+            except Exception as e:
+                mark_action_failed()
+                st.session_state.dlg_save_error = f'評価結果の保存に失敗しました: 詳細は管理者にお問い合わせください。'
+                mark_action_failed()
+                st.error(st.session_state.dlg_save_error)
+                st.warning("入力内容と対話データは保持されています。保存ボタンで再試行してください。")
+                if not locked:
+                    st.rerun()
+                return
+            # 再実行をまたいで移動先の画面に保存完了を表示する。
+            st.session_state.save_completion_notice = {
+                "user_id": st.session_state.user_id,
+                "message": ("訂正と評価をPostgreSQLへ保存しました。検索への反映は処理待ちです。"
+                            if deferred_enabled() else "保存を終了しました。"),
+            }
+            if any(c.get("final_type") == "value" for c in st.session_state.dlg_session_corrections):
+                st.session_state.value_review_completed_key = st.session_state.dlg_session_id
+            _complete_dialogue_exit()

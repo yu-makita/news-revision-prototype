@@ -1,8 +1,10 @@
 """既存の画面向けデータ契約を維持したPostgreSQL保存・参照。"""
+from performance_metrics import timed
 import json
 import uuid
 from datetime import datetime
 from postgres_storage import PostgresDatabase, database_write
+from access_control import registration_access, shared_persona_read
 
 
 # 旧呼出名を維持してPostgreSQLのデータ境界だけを返す関数
@@ -11,17 +13,24 @@ def get_spreadsheet():
 
 
 # ユーザーID発行と登録を同一トランザクションで実行する関数
+@registration_access
 @database_write
 # 対象のデータ操作を実行する関数
-def register_user(user_profile, request_id=None):
+def register_user(user_profile, request_id=None, access_code=None):
     backend = get_spreadsheet()
     if isinstance(backend, PostgresDatabase) and request_id:
         with backend.registration(request_id):
             user_id = backend.registered_user(request_id) or generate_user_id()
             save_user(user_id, user_profile)
+            if access_code is not None:
+                from participant_auth import set_login_code
+                set_login_code(backend, user_id, access_code)
             return user_id
     user_id = generate_user_id()
     save_user(user_id, user_profile)
+    if access_code is not None and isinstance(backend, PostgresDatabase):
+        from participant_auth import set_login_code
+        set_login_code(backend, user_id, access_code)
     return user_id
 
 
@@ -50,6 +59,8 @@ def save_user(user_id, user_profile):
     ]
 
     sheet.append_row(row)
+    if isinstance(spreadsheet, PostgresDatabase):
+        spreadsheet.save_speech_style(user_id, user_profile.get("speech_style_id", "neutral"))
 
     return user_id
 
@@ -88,11 +99,14 @@ def generate_user_id():
     return f"P{next_number:04d}"
 
 # ユーザーの登録情報を取得する関数
+@timed('db.user_read')
+# 処理内容を変更せず所要時間を計測する関数
 def get_user(user_id):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("users")
 
-    records = sheet.get_all_records()
+    records = (spreadsheet.records("users", user_id.strip().upper())
+               if isinstance(spreadsheet, PostgresDatabase) else sheet.get_all_records())
 
     for record in records:
         if str(record["user_id"]).strip().upper() == user_id.strip().upper():
@@ -107,6 +121,7 @@ def get_user(user_id):
                 ]
 
             return {
+                "speech_style_id": spreadsheet.get_speech_style(record["user_id"])["preset_id"] if isinstance(spreadsheet, PostgresDatabase) else "neutral",
                 "age": record.get("age"),
                 "gender": record.get("gender"),
                 "occupation": record.get("occupation"),
@@ -164,8 +179,18 @@ def update_user(user_id, user_profile):
         range_name=f"C{target_row}:L{target_row}",
         values=[values],
     )
+    if isinstance(spreadsheet, PostgresDatabase) and "speech_style_id" in user_profile:
+        spreadsheet.save_speech_style(user_id, user_profile["speech_style_id"])
 
     return True
+
+
+@shared_persona_read
+def get_speech_style(user_id):
+    """Fresh per-user settings; no session/global profile cache."""
+    from speech_style import initial_profile
+    backend = get_spreadsheet()
+    return backend.get_speech_style(user_id) if isinstance(backend, PostgresDatabase) else initial_profile()
 
 # 1回の推薦で表示したニュース履歴を保存する関数
 @database_write
@@ -204,6 +229,8 @@ def save_news_history(
         )
 
 # ユーザーが過去に見たニュースIDを取得する関数
+@timed('db.news_history_read')
+# 処理内容を変更せず所要時間を計測する関数
 def get_seen_news_ids(user_id):
     spreadsheet = get_spreadsheet()
     sheet = spreadsheet.worksheet("news_history")
@@ -259,6 +286,8 @@ def save_session(
     )
 
 # ユーザーが過去に実際に選択したニュースを取得する関数
+@timed('db.selections_read')
+# 処理内容を変更せず所要時間を計測する関数
 def get_selected_news_history(user_id):
     spreadsheet = get_spreadsheet()
 
@@ -342,6 +371,7 @@ def get_selected_news_history(user_id):
 # ユーザーの意見選択・訂正履歴をPostgreSQLに保存する関数
 
 # 本人の最終回答と分身AIの予測結果をPostgreSQLに保存する関数
+@timed('correction.db_save')
 @database_write
 # 対象のデータ操作を実行する関数
 def save_correction(
@@ -440,6 +470,7 @@ def save_correction(
 
 
 # 価値観・判断傾向の仮説に対する本人の評価・訂正を保存する関数
+@timed('values.feedback_save')
 @database_write
 # 対象のデータ操作を実行する関数
 def save_value_feedback(
@@ -580,6 +611,8 @@ def save_daily_news(
 # daily_newsシートから最新のニュースを取得する関数
 # ==========================================
 # 指定日のニュースを取得する関数
+@timed('db.news_read')
+# 処理内容を変更せず所要時間を計測する関数
 def get_daily_news(
     batch_date: str | None = None,
 ) -> list[dict]:
@@ -620,6 +653,8 @@ def get_daily_news(
 # daily_newsシートの全ニュースレコードを取得する関数
 # ==========================================
 # 日次ニュースの全件を取得する関数
+@timed('db.news_read_all')
+# 処理内容を変更せず所要時間を計測する関数
 def get_all_daily_news() -> list[dict]:
     """
     daily_news シートに保存されている全ニュースレコードを取得する。

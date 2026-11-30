@@ -223,6 +223,16 @@ def inject_custom_css():
     </style>
     """
     st.markdown(css_content, unsafe_allow_html=True)
+    st.markdown("""<style>
+    .st-key-opinion_axis_labels [data-testid="stColumn"] {min-width:0!important;flex:1 1 45%!important;}
+    </style>""", unsafe_allow_html=True)
+    if st.session_state.get("ui_mode", "ユーザー") == "ユーザー":
+        st.markdown("""<style>
+        .block-container {max-width:1000px!important;}
+        html, body, .stApp {background-color:#F8FAFC!important;}
+        h1 {font-size:28px!important;} h2 {font-size:20px!important;}
+        [data-testid="stVerticalBlockBorderWrapper"] {border-radius:14px;}
+        </style>""", unsafe_allow_html=True)
 
 
 # 共通ヘッダーとステップインジケーターを描画する関数

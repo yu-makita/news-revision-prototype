@@ -1,3 +1,4 @@
+from performance_metrics import timed
 # -*- coding: utf-8 -*-
 
 import json
@@ -27,6 +28,8 @@ def get_article_text(news: dict) -> str:
 # ==========================================
 # 記事本文から詳細な要約を生成する関数
 # ==========================================
+@timed('news.summarize')
+# 処理内容を変更せず所要時間を計測する関数
 def generate_article_summary(
     news: dict,
 ) -> str:
@@ -85,6 +88,8 @@ def generate_article_summary(
 # ==========================================
 # ニュースから10個の意見候補を生成する関数
 # ==========================================
+@timed('opinions.generate_ten')
+# 処理内容を変更せず所要時間を計測する関数
 def generate_opinion_candidates(
     news: dict,
 ) -> dict:
@@ -103,245 +108,75 @@ def generate_opinion_candidates(
         news
     )
 
-    prompt = f"""
-    あなたは、ニュース記事を読んだ一般の人が持ちうる
-    多様な意見候補を生成するAIです。
+    from opinion_structure import validate_generated
 
-    以下の記事本文を必ず根拠として、
-    10個の異なる意見候補を生成してください。
-
-    記事本文に書かれていない情報を、
-    事実であるかのように追加しないでください。
-
-
-    【記事タイトル】
-    {title}
-
-
-    【記事本文】
-    {article_text}
-
-
-    【意見候補の基本方針】
-
-    生成する意見は、専門家による評論ではなく、
-    一般のニュース読者がこの記事を読んだときに
-    実際に持ちそうな意見にしてください。
-
-    以下の点を守ってください。
-
-    ・難しい専門用語や抽象的な表現はできるだけ避ける。
-    ・政治、法律、経済などの専門知識を持っていることを前提にしない。
-    ・大学生を含む一般の読者が、読んですぐ意味を理解できる表現にする。
-    ・一つの意見に多くの論点を詰め込みすぎない。
-    ・単なる「賛成」「反対」ではなく、なぜそう思うのかが分かる内容にする。
-    ・一般の人が「自分の考えに近い」と判断して選択できる意見にする。
-    ・記事本文から大きく飛躍した専門的な分析や推測はしない。
-    ・それぞれの意見は、できるだけ1〜2文程度の自然な文章にする。
-
-
-    【手順1：中心争点の特定】
-
-    この記事について、
-    一般の読者の間で意見が分かれそうな
-    最も中心的な争点を1つ特定してください。
-
-    単なる記事内容の要約ではなく、
-    「この記事について何をどう考えるか」
-    が分かる問いになるようにしてください。
-
-    中心争点自体も、
-    専門用語をできるだけ使わず、
-    一般の人が理解しやすい表現にしてください。
-
-
-    【手順2：中心争点について7つの意見を生成】
-
-    中心争点について、
-    対立する2つの立場を両端とした
-    「1本の意見軸」を作ってください。
-
-    そのうえで、7つの意見を必ず
-    一方の立場から反対側の立場へ
-    少しずつ移動する順番で生成してください。
-
-    イメージは以下です。
-
-    1. 一方の立場を非常に強く支持
-    2. 一方の立場をかなり支持
-    3. 一方の立場をやや支持
-    4. 両方に同程度の理由がある・中間的
-    5. 反対側の立場をやや支持
-    6. 反対側の立場をかなり支持
-    7. 反対側の立場を非常に強く支持
-
-    重要なのは、
-    7つすべてを同じ「意見軸」の上に並べることです。
-
-    途中で別の論点に移ったり、
-    異なる観点の意見を混ぜたりしないでください。
-    別の観点は手順3・4で生成します。
-
-    また、1から7までを順番に読んだときに、
-    立場が急に飛ぶことなく、
-    少しずつ反対側へ変化していることが
-    明確に分かるようにしてください。
-
-    ただし、単に
-    「とても賛成」「賛成」「やや賛成」
-    のように強さだけを変えるのではなく、
-    それぞれの立場になる自然な理由も含めてください。
-
-    生成後に、
-    1→2→3→4→5→6→7の順に
-    立場が一方向へ変化しているか確認してから出力してください。
-
-
-    【手順3：異なる着眼点を3つ発見】
-
-    中心争点とは異なる角度から、
-    一般の読者がこの記事を読んだときに
-    考えそうな重要な着眼点を3つ特定してください。
-
-    着眼点の種類は固定しません。
-
-    記事の内容に応じて、
-    その記事だからこそ考えられる着眼点を選んでください。
-
-    例えば、
-
-    ・別の当事者はどう感じるか
-    ・自分たちの生活への影響
-    ・今後どうなるのか
-    ・なぜこの問題が起きたのか
-    ・企業や政府などの対応は適切だったか
-    ・公平性に問題はないか
-    ・安全性に問題はないか
-    ・お金や費用への影響
-    ・社会全体への影響
-
-    などがありますが、
-    これらはあくまで例です。
-
-    毎回同じ種類の3つを選ぶ必要はありません。
-
-    3つの着眼点は、
-    互いにできるだけ異なるものにしてください。
-
-    また、
-    中心争点への賛成・反対の程度を変えただけのものにはせず、
-    中心争点とは別の問いとして考えられるものにしてください。
-
-
-    【手順4：異なる着眼点から3つの意見を生成】
-
-    手順3で特定した3つの着眼点について、
-    それぞれ1つずつ意見を生成してください。
-
-    ここでも専門家の分析ではなく、
-    一般のニュース読者が実際に持ちそうな
-    自然な意見にしてください。
-
-
-    【出力形式】
-
-    必ず次のJSON形式だけを出力してください。
-
-    説明文やMarkdownのコードブロックは
-    付けないでください。
-
-    {{
-        "main_issue": "中心争点",
-        "gradient_opinions": [
-            "意見1",
-            "意見2",
-            "意見3",
-            "意見4",
-            "意見5",
-            "意見6",
-            "意見7"
-        ],
-        "alternative_perspectives": [
-            {{
-                "perspective": "着眼点1",
-                "opinion": "意見8"
-            }},
-            {{
-                "perspective": "着眼点2",
-                "opinion": "意見9"
-            }},
-            {{
-                "perspective": "着眼点3",
-                "opinion": "意見10"
-            }}
-        ]
-    }}
-    """
-
-    response = call_llm(
-        prompt,
-        json_mode=True,
-        temperature=0.7,
-    )
-
+    context = f"記事タイトル：{title}\n記事本文：{article_text}"
+    specification = """
+一般の読者が選べる、簡潔で自然な日本語の意見を生成する。記事にない事実は作らない。
+中心論点は人によって判断が分かれる問いを1つに絞る。
+main_issueは一般の人がそのまま答えられる、具体的な判断を求める自然な日本語の疑問文にする。
+原則1文、40〜60文字を目安に自然さを優先する。記事を詳しく読まなくても意味が伝わるようにする。
+抽象的な名詞句・論文の題名・難しい熟語を避け、「〜についてどう思いますか？」だけに頼らない。
+例：「限定商品の購入価値」ではなく「期間限定の商品を積極的に買いたいと思いますか？」。
+例：「AI証明の受容可能性」ではなく「AIの証明を人間が完全に理解していなくても解決と認めてよいと思いますか？」。
+例：「経済合理性と安全性のトレードオフ」ではなく「多少コストがかかっても、安全性が確認されるまで新技術の導入は待つべきだと思いますか？」。
+複数の論点を詰め込まず、好み・価値観・判断基準を問う。特定の回答へ誘導せず、記事にない前提を加えない。
+自然な一次元の軸が成立する場合だけ、記事固有の対立する立場を短い左右ラベルで定義し、
+主軸7件を左から右へ一方向に並べる。賛否に限らず重視する基準・慎重さでもよい。
+1は左端、2は左寄り、3はやや左寄り、4は自然な中間位置、5はやや右寄り、6は右寄り、7は右端。
+4を無理に中立にしない。極端な言葉で誘導しない。単に「少し・かなり」だけを変えない。
+隣接する判断条件・許容範囲に明確な違いを持たせ、途中で方向を逆転させない。
+別視点3件は記事に関連し、主軸とも互いとも異なる問いから1件ずつ作る。段階化しない。
+生成後、1→7の順序・隣接する意見の違い・全10件の重複を自己チェックする。
+さらに質問として自然で具体的かを確認し、question_naturalに結果を記載する。
+左右のラベルと主軸7件がすべてその同じ質問への回答であり、1から7へ判断が一方向に変わるか確認し、question_alignedに記載する。
+例：「積極的に買いたいと思いますか？」なら左端は「積極的には買わない」、右端は「積極的に買いたい」と対応させる。
+質問が不自然、または両端・7段階と整合しなければ、質問と意見を一緒に作り直してから出力する。
+自然な軸がない、または順序を確認できない場合はis_fallbackをtrueにし、独立した10意見を作る。
+その場合も保存互換のため最初の7件をgradient_opinions、残り3件をalternative_perspectivesに格納する。
+フォールバックではleft_label/right_labelを空文字、axis_positionsを空配列とする。
+JSONのみ出力する。形式：
+{
+ "generation_version":"axis_v2", "is_fallback":false,
+ "main_issue":"具体的な判断を求める自然な質問文ですか？", "left_label":"左端の立場", "right_label":"右端の立場",
+ "axis_positions":[1,2,3,4,5,6,7], "opinion_ids":["1","2","3","4","5","6","7","8","9","10"],
+ "gradient_opinions":["意見1","意見2","意見3","意見4","意見5","意見6","意見7"],
+ "alternative_perspectives":[{"perspective":"視点8","opinion":"意見8"},{"perspective":"視点9","opinion":"意見9"},{"perspective":"視点10","opinion":"意見10"}],
+ "self_check":{"natural_axis":true,"ordered":true,"distinct":true,"question_natural":true,"question_aligned":true}
+}
+"""
     try:
-        result = json.loads(
-            response
-        )
-
-    except json.JSONDecodeError as e:
-        raise RuntimeError(
-            "意見候補のJSON解析に失敗しました。"
-        ) from e
-
-    if not result.get(
-        "main_issue"
-    ):
-        raise RuntimeError(
-            "中心争点を生成できませんでした。"
-        )
-
-    if len(
-        result.get(
-            "gradient_opinions",
-            [],
-        )
-    ) != 7:
-        raise RuntimeError(
-            "中心争点についての意見を7個生成できませんでした。"
-        )
-
-    if len(
-        result.get(
-            "alternative_perspectives",
-            [],
-        )
-    ) != 3:
-        raise RuntimeError(
-            "その他の視点についての意見を3個生成できませんでした。"
-        )
-
-    return result
-
+        response = call_llm(context + "\n" + specification, json_mode=True, temperature=0.7)
+        return validate_generated(json.loads(response), check_question=True)
+    except (ValueError, TypeError, KeyError):
+        # Never turn malformed/unordered output into an axis by assigning numbers.
+        fallback_prompt = (context + "\n" + specification +
+            "\n今回は必ずis_fallback=trueとして独立した10件を生成し直す。軸・段階順序を主張しない。")
+        try:
+            result = json.loads(call_llm(fallback_prompt, json_mode=True, temperature=0.5))
+            result = validate_generated(result, check_question=True)
+            if result["is_fallback"] is not True:
+                raise ValueError("独立した意見形式ではありません。")
+            return result
+        except (ValueError, TypeError, KeyError) as exc:
+            raise RuntimeError("意見候補を生成できませんでした。再試行してください。") from exc
 
 
 # 過去の意見履歴から判断傾向を推測し、今回の意見を予測する関数
+@timed('opinions.predict')
+# 処理内容を変更せず所要時間を計測する関数
 def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> dict:
     title = news.get("title", "")
     summary = news.get("summary", "")
     main_issue = opinion_candidates.get("main_issue", "")
 
-    gradient_opinions = opinion_candidates.get("gradient_opinions", [])
-    alternative_perspectives = opinion_candidates.get("alternative_perspectives", [])
-
-    if len(gradient_opinions) != 7 or len(alternative_perspectives) != 3:
-        raise ValueError("意見候補が10個揃っていません。")
-
-    # 10個の意見候補を番号付きで整理する
-    opinions = list(gradient_opinions)
-
-    for item in alternative_perspectives:
-        opinions.append(item["opinion"])
+    from opinion_structure import opinion_options, opinion_location, uses_axis
+    options = opinion_options(opinion_candidates)
+    opinions = list(options.values())
+    axis_context = "独立した10件の意見です。番号は段階を意味しません。"
+    if uses_axis(opinion_candidates):
+        axis_context = (f"1〜7は左から右への主軸、8〜10は独立した別視点です。\n"
+            f"左端：{opinion_candidates['left_label']} / 右端：{opinion_candidates['right_label']}")
 
     numbered_opinions = "\n".join(
         f"{i}. {opinion}"
@@ -400,6 +235,7 @@ def predict_user_opinion(user_id: str, news: dict, opinion_candidates: dict) -> 
 中心争点：{main_issue}
 
 【意見候補（1〜10）】
+{axis_context}
 {numbered_opinions}
 
 
@@ -491,6 +327,9 @@ predicted_opinion_idは1〜10の整数とする。
         raise RuntimeError("意見予測のJSON解析に失敗しました。") from e
 
     try:
+        raw_id = result["predicted_opinion_id"]
+        if type(raw_id) is not int and not (isinstance(raw_id, str) and raw_id in [str(i) for i in range(1, 11)]):
+            raise ValueError("意見番号は整数で指定してください。")
         predicted_id = int(result["predicted_opinion_id"])
     except (KeyError, TypeError, ValueError) as e:
         raise RuntimeError("予測した意見番号が不正です。") from e
@@ -507,7 +346,8 @@ predicted_opinion_idは1〜10の整数とする。
     # 後続の画面表示や保存処理で使える形にする
     return {
         "predicted_opinion_id": str(predicted_id),
-        "predicted_opinion_text": opinions[predicted_id - 1],
+        "predicted_opinion_text": options[str(predicted_id)],
+        "predicted_location": opinion_location(opinion_candidates, str(predicted_id)),
         "inferred_tendencies": tendencies,
         "prediction_reason": reason,
         "has_history": has_history,

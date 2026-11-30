@@ -1,6 +1,7 @@
 
 import os
 import time
+from performance_metrics import Span, timed
 
 from dotenv import load_dotenv
 from google import genai
@@ -16,11 +17,14 @@ GEMINI_MODEL = os.getenv(
 
 
 # Gemini APIを使ってLLMを呼び出す関数
+@timed('llm.gemini')
+# Gemini応答の生成と検証を計測する関数
 def call_llm(
     prompt: str,
     json_mode: bool = False,
     temperature: float = 0.3,
     max_completion_tokens: int | None = None,
+    json_schema: dict | None = None,
 ) -> str:
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -30,7 +34,7 @@ def call_llm(
             "GEMINI_API_KEY が設定されていません。"
         )
 
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=60000))
 
     # APIに渡す設定を作成
     config_params = {
@@ -41,17 +45,20 @@ def call_llm(
         config_params["max_output_tokens"] = max_completion_tokens
 
     # JSON形式が必要な場合
-    if json_mode:
+    if json_mode or json_schema is not None:
         config_params["response_mime_type"] = "application/json"
+    if json_schema is not None:
+        config_params["response_json_schema"] = json_schema
 
     # API呼び出し時間を計測
     api_start = time.perf_counter()
 
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(**config_params),
-    )
+    with Span('gemini.generate_request', api='gemini_llm'):
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(**config_params),
+        )
 
     elapsed_time = time.perf_counter() - api_start
 

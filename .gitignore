@@ -20,3 +20,13 @@ google_credentials.json
 /migration_tools/integration/node_modules/
 /migration_tools/.env
 /migration_tools/.pgpass
+.streamlit/secrets.toml
+.env.*
+!.env.example
+*.pem
+*.key
+.local_credentials/
+/*-P[0-9]*.json
+/*-test-results.txt
+/ui-final-tests.txt
+/ui-verification-results.txt

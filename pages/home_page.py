@@ -1,9 +1,11 @@
+from participant_ui import is_user_mode, render_news_list
 # -*- coding: utf-8 -*-
 """
 ニュース推薦・選択画面 (Home Page)
 AIが推薦したニュース1件と、その他の候補ニュース9件を表示し、
 ユーザーが興味のある記事を1件選択（または該当なしを選択）する。
 """
+from performance_metrics import timed, user_action, mark_action_failed
 
 import random
 import textwrap
@@ -50,13 +52,14 @@ TARGET_CATEGORIES = [
 def select_balanced_10_news(
     all_daily_news: list[dict],
     read_news_ids: set[str],
+    target_count: int = 10,
 ) -> list[dict]:
     """
-    daily_news に保存されている最新日付の未読記事を最優先し、10件を抽出する。
+    daily_news の最新日付の未読記事を優先する。ユーザー用は9件、従来は10件。
     - 最新日付の未読記事が不足する場合、1つ前の日付、さらに過去の日付へとさかのぼって補充する
     - 既読判定にはログイン中ユーザーのニュース選択履歴（read_news_ids）を使用
     - 同じ記事が複数日付に存在する場合は news_id で重複を除外（最新日付を優先）
-    - 原則として9カテゴリから各1件を選出し、残り1件も最新日付優先の未読から選出
+    - 原則として9カテゴリから各1件を選出し、残りも最新日付優先の未読から選出
     """
     if not all_daily_news:
         return []
@@ -125,9 +128,9 @@ def select_balanced_10_news(
                 selected_ids.add(str(picked.get("news_id")))
                 break  # このカテゴリは選出完了、次のカテゴリへ
 
-    # (B) 残り（10件に達するまで）を未読記事から選出（最新日付から順に補充）
+    # (B) 残りを指定件数まで補充（最新日付から順に選出）
     for d in dates:
-        if len(selected) >= 10:
+        if len(selected) >= target_count:
             break
         candidates = [
             n for n in unread_by_date[d]
@@ -136,7 +139,7 @@ def select_balanced_10_news(
         # シャッフルして選出
         random.shuffle(candidates)
         for n in candidates:
-            if len(selected) >= 10:
+            if len(selected) >= target_count:
                 break
             selected.append(n)
             selected_ids.add(str(n.get("news_id")))
@@ -147,6 +150,8 @@ def select_balanced_10_news(
 
 
 # ユーザーのニュース選択を確定して保存し分身AIへ遷移する関数
+@timed('news.select', action=True)
+# 処理内容を変更せず所要時間を計測する関数
 def handle_news_selection(
     selected_value: str,
     all_news: list[dict],
@@ -237,7 +242,7 @@ def handle_news_selection(
             metadata=memory_metadata,
         )
     except Exception as e:
-        st.warning(f"Pineconeへの記憶登録に失敗しました：{e}")
+        st.warning(f'Pineconeへの記憶登録に失敗しました：詳細は管理者にお問い合わせください。')
 
     # ニュースを選択した場合は分身AI画面に進む
     if not none_selected:
@@ -249,6 +254,8 @@ def handle_news_selection(
 
 
 # ログイン後のホーム画面を表示する関数
+@timed('ui.news_selection_render')
+# 処理内容を変更せず所要時間を計測する関数
 def show_home_page():
     # 共通CSSを適用
     inject_custom_css()
@@ -354,55 +361,62 @@ def show_home_page():
         st.markdown(initial_box_html, unsafe_allow_html=True)
 
         if st.button("ニュースを取得・推薦する", type="primary", use_container_width=True):
-            try:
-                with st.spinner("保存済みのニュースから候補を選び、あなたに合いそうな記事を分析しています..."):
-                    all_daily_news = get_all_daily_news()
+            with user_action('news.recommend'):
+                try:
+                    with st.spinner("保存済みのニュースから候補を選び、あなたに合いそうな記事を分析しています..."):
+                        all_daily_news = get_all_daily_news()
 
-                    if not all_daily_news:
-                        st.error("daily_news シートにニュースが存在しません。")
-                        return
+                        if not all_daily_news:
+                            mark_action_failed()
+                            st.error("daily_news シートにニュースが存在しません。")
+                            return
 
-                    read_news_ids = get_selected_news_ids(st.session_state.user_id)
+                        read_news_ids = get_selected_news_ids(st.session_state.user_id)
 
-                    candidate_10_news = select_balanced_10_news(
-                        all_daily_news=all_daily_news,
-                        read_news_ids=read_news_ids,
-                    )
-
-                    if len(candidate_10_news) < 10:
-                        st.error(
-                            f"表示可能な未読ニュースが不足しています（抽出件数: {len(candidate_10_news)}件、必要件数: 10件）。"
-                            "未読記事が不足しているため、管理者に確認してください。"
+                        display_count = 9 if is_user_mode() else 10
+                        candidate_10_news = select_balanced_10_news(
+                            all_daily_news=all_daily_news,
+                            read_news_ids=read_news_ids,
+                            target_count=display_count,
                         )
-                        return
 
-                    result = recommend_from_saved_news(
-                        news_list=candidate_10_news,
-                        user_profile=current_user,
-                        user_id=st.session_state.user_id,
-                    )
+                        if len(candidate_10_news) < display_count:
+                            mark_action_failed()
+                            st.error(
+                                f"表示可能な未読ニュースが不足しています（抽出件数: {len(candidate_10_news)}件、必要件数: {display_count}件）。"
+                                "未読記事が不足しているため、管理者に確認してください。"
+                            )
+                            return
 
-                    displayed_news = [
-                        result["recommended_news"],
-                        *result["other_news"],
-                    ]
+                        result = recommend_from_saved_news(
+                            news_list=candidate_10_news,
+                            user_profile=current_user,
+                            user_id=st.session_state.user_id,
+                        )
 
-                    session_id = generate_session_id()
-                    st.session_state.current_session_id = session_id
+                        displayed_news = [
+                            result["recommended_news"],
+                            *result["other_news"],
+                        ]
 
-                    save_news_history(
-                        st.session_state.user_id,
-                        displayed_news,
-                        session_id,
-                    )
+                        session_id = generate_session_id()
+                        st.session_state.current_session_id = session_id
 
-                st.session_state.recommendation_result = result
-                st.rerun()
+                        save_news_history(
+                            st.session_state.user_id,
+                            displayed_news,
+                            session_id,
+                        )
 
-            except RecommendationError as e:
-                st.error(f"推薦処理でエラーが発生しました：{e}")
-            except Exception as e:
-                st.error(f"予期せぬエラーが発生しました：{e}")
+                    st.session_state.recommendation_result = result
+                    st.rerun()
+
+                except RecommendationError as e:
+                    mark_action_failed()
+                    st.error(f'推薦処理でエラーが発生しました：詳細は管理者にお問い合わせください。')
+                except Exception as e:
+                    mark_action_failed()
+                    st.error(f'予期せぬエラーが発生しました：詳細は管理者にお問い合わせください。')
 
         return
 
@@ -416,6 +430,10 @@ def show_home_page():
     # ==========================================
     # 3-2. AIおすすめ記事（ヒーローカード）
     # ==========================================
+    if is_user_mode():
+        render_news_list(all_news[:9], recommended, handle_news_selection)
+        return
+
     rec_title = recommended.get("title", "タイトルなし")
     rec_url = recommended.get("url", "#")
     rec_category = recommended.get("category", "国内")

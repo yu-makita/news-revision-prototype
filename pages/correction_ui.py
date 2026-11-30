@@ -1,4 +1,5 @@
 """本人による種類選択と保存済み訂正の追記編集UI。"""
+from performance_metrics import timed, user_action, mark_action_failed
 import streamlit as st
 from correction_types import CORRECTION_TYPES, TYPE_HELP, effective_corrections, revise_correction
 from value_learning import schema_enabled
@@ -24,7 +25,12 @@ def render_type_selector(prefix, default=None, selected_type=None, disabled=Fals
 
 
 # 過去の原本を保持したまま種類と内容を再編集する画面を表示する関数
+@timed('ui.correction_editor_render')
+# 処理内容を変更せず所要時間を計測する関数
 def render_correction_editor(user_id):
+    from access_control import require_admin, require_owner
+    require_admin()
+    require_owner(user_id, write=True)
     if not schema_enabled():
         return
     with st.expander("保存済み訂正の種類・内容を編集する"):
@@ -32,7 +38,7 @@ def render_correction_editor(user_id):
             store = ValueStore()
             current = effective_corrections(store, user_id)
         except Exception as exc:
-            st.error(f"訂正原本を取得できません: {exc}")
+            st.error(f'訂正原本を取得できません: 詳細は管理者にお問い合わせください。')
             return
         if not current:
             st.caption("保存済みの訂正はありません。")
@@ -64,22 +70,28 @@ def render_correction_editor(user_id):
             st.session_state.pop("correction_editor_pending", None)
             st.rerun()
         if st.button("履歴を残して保存する" if not pending else "検索同期を再試行する", key=prefix+"_save"):
-            if not pending and (selection["final_type"] == "unknown" or not text.strip()):
-                st.warning("訂正種類と内容を入力してください。")
-                return
-            payload = pending or dict(user_id=user_id, correction_id=cid,
-                final_type=selection["final_type"], corrected_text=text,
-                expected_revision_id=root["revision_id"], input_form=selection["input_kind"], confirmed_value=confirmed)
-            try:
-                result = revise_correction(**payload, store=store)
-                st.session_state.dlg_persona_refresh_user = user_id
-                if result["sync"]["failed"]:
+            with user_action('correction.edit_save'):
+                if not pending and (selection["final_type"] == "unknown" or not text.strip()):
+                    st.warning("訂正種類と内容を入力してください。")
+                    return
+                payload = pending or dict(user_id=user_id, correction_id=cid,
+                    final_type=selection["final_type"], corrected_text=text,
+                    expected_revision_id=root["revision_id"], input_form=selection["input_kind"], confirmed_value=confirmed)
+                try:
+                    result = revise_correction(**payload, store=store)
+                    st.session_state.dlg_persona_refresh_user = user_id
+                    if result["sync"]["failed"]:
+                        st.session_state.correction_editor_pending = payload
+                        mark_action_failed()
+                        st.error("編集履歴は保存済みです。旧版の利用は停止しています。検索同期を再試行してください。")
+                    else:
+                        st.session_state.pop("correction_editor_pending", None)
+                        st.success("変更履歴と現在版を保存しました。旧版は検索・学習から除外します。")
+                    if result["sync"].get("deferred"):
+                        st.info("検索データへの反映はバックグラウンドで処理します。")
+                except Exception as exc:
+                    mark_action_failed()
+                    st.session_state.dlg_persona_refresh_user = user_id
+                    mark_action_failed()
+                    st.error(f'編集・同期に失敗しました。履歴が保存済みの場合もあるため、同じ内容で再試行してください: 詳細は管理者にお問い合わせください。')
                     st.session_state.correction_editor_pending = payload
-                    st.error("編集履歴は保存済みです。旧版の利用は停止しています。検索同期を再試行してください。")
-                else:
-                    st.session_state.pop("correction_editor_pending", None)
-                    st.success("変更履歴と現在版を保存しました。旧版は検索・学習から除外します。")
-            except Exception as exc:
-                st.session_state.dlg_persona_refresh_user = user_id
-                st.error(f"編集・同期に失敗しました。履歴が保存済みの場合もあるため、同じ内容で再試行してください: {exc}")
-                st.session_state.correction_editor_pending = payload

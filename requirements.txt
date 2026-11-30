@@ -1,29 +1,13 @@
-# Google Gemini APIの公式最新SDK
-google-genai
-
-# .envファイルから環境変数を読み込むためのライブラリ
-python-dotenv
-
-# RSSフィードの取得・解析用ライブラリ
-feedparser
-
-# 記事HTMLから本文を抽出するためのライブラリ
-beautifulsoup4
-
-# Webアプリを作成するためのライブラリ
-streamlit
-
-# Googleスプレッドシートを操作するためのライブラリ
-gspread
-
-# Googleサービスアカウント認証用ライブラリ
-google-auth
-
-# StreamlitアプリのPostgreSQL保存先（Google Sheetsへフォールバックしない）
-psycopg[binary]>=3.2,<4
-
-
-groq
-
-# 既存の統合埋め込みRecords APIと移行調査に使用
-pinecone>=10.0.0,<11
+# Python 3.12; versions verified in the development environment.
+google-genai==2.25.0
+python-dotenv==1.2.3
+feedparser==6.0.14
+beautifulsoup4==4.15.0
+streamlit==1.64.0
+gspread==6.2.1
+google-auth==2.59.0
+psycopg[binary]==3.3.9
+psycopg_pool==3.3.3
+groq==1.7.0
+pinecone==10.0.0
+requests==2.34.2

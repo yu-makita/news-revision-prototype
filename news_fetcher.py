@@ -4,6 +4,7 @@ RSSの見出し・概要に加え、記事ページから本文と配信元の�
 """
 
 from __future__ import annotations
+from performance_metrics import Span, timed
 
 import hashlib
 import json
@@ -279,7 +280,7 @@ def fetch_html(url: str, timeout: int = 15) -> str | None:
     """記事ページのHTMLを取得する。失敗時はNone。"""
     try:
         request = Request(url, headers=_HTTP_HEADERS)
-        with urlopen(request, timeout=timeout) as response:
+        with Span('news.article_request', api='news_http'), urlopen(request, timeout=timeout) as response:
             status = getattr(response, "status", None)
             if status is not None and status != 200:
                 print(f"【警告】記事HTMLの取得に失敗しました。(HTTP {status}) URL: {url}", file=sys.stderr)
@@ -305,7 +306,11 @@ def fetch_html(url: str, timeout: int = 15) -> str | None:
 
 def _fetch_rss_entries(rss_url: str, category: str) -> list:
     try:
-        feed = feedparser.parse(rss_url)
+        with Span('news.rss_request', api='news_http') as measurement:
+            feed = feedparser.parse(rss_url)
+            status = getattr(feed, 'status', None)
+            if (isinstance(status, int) and status != 200) or (feed.bozo and not feed.entries):
+                measurement.status = 'failure'
         status = getattr(feed, "status", None)
         if status is not None and status != 200:
             print(
@@ -345,6 +350,8 @@ def _build_news_item(entry, category: str, url: str) -> dict:
     }
 
 
+@timed('news.article_fetch')
+# 処理内容を変更せず所要時間を計測する関数
 def fetch_article_text_for_news(news_item: dict) -> dict:
     """
     1件のニュースについて、記事ページから本文を取得して news_item に格納する。
@@ -372,6 +379,8 @@ def fetch_article_text_for_news(news_item: dict) -> dict:
     return news_item
 
 
+@timed('news.fetch')
+# 処理内容を変更せず所要時間を計測する関数
 def fetch_yahoo_news(
     category_rss: dict[str, str] | None = None,
     per_category_limit: int = 3,
@@ -420,6 +429,8 @@ def fetch_yahoo_news(
     return news_list
 
 # 各カテゴリから、未表示のニュースをランダムに1件ずつ取得する関数
+@timed('news.fetch_recommendation')
+# 処理内容を変更せず所要時間を計測する関数
 def fetch_yahoo_news_for_recommendation(
     exclude_news_ids: set[str] | None = None,
 ) -> list[dict]:

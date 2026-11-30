@@ -1,15 +1,19 @@
+from performance_metrics import timed
 
 import json
 from llm import call_llm
 
 
 # 本人の選択・補足から、確認用の意見文章を生成する関数
+@timed('values.individual.hypotheses')
+# 処理内容を変更せず所要時間を計測する関数
 def generate_review(
     news: dict,
     selected_opinion_id: str,
     selected_opinion_text: str,
     correction_text: str,
     prediction: dict,
+    speech_style_id: str | None = None,
 ) -> dict:
 
     correction_text = correction_text.strip()
@@ -114,8 +118,11 @@ def generate_review(
     except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
         raise RuntimeError("予測のずれの分析に失敗しました。") from e
 
+    # Analyse the unstyled opinion first: wording settings cannot change the
+    # value/difference analysis prompt. Raw participant inputs remain separate.
+    from speech_style import apply_speech_style
+    user_opinion = apply_speech_style(user_opinion, speech_style_id)
     return {
         "user_opinion": user_opinion,
         "difference_reason": difference_reason,
     }
-    

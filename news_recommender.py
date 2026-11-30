@@ -4,6 +4,7 @@ STEP3: ユーザーの基本情報とBig Fiveを用いて、取得済みニュ�
 """
 
 from __future__ import annotations
+from performance_metrics import timed
 
 import json
 import sys
@@ -215,6 +216,8 @@ def validate_recommendation_output(
 
 
 # 今回のニュース候補に関連する過去の選択履歴をRAGで取得する関数
+@timed('news.recommend_rag')
+# 処理内容を変更せず所要時間を計測する関数
 def retrieve_recommendation_memories(
     user_id: str,
     news_list: list[dict],
@@ -344,6 +347,8 @@ recommended_numberは1〜{len(news_list)}の整数とする。
 
 
 # LLMを使って最推薦ニュースを決定する関数
+@timed('news.recommend_inference')
+# 処理内容を変更せず所要時間を計測する関数
 def _request_recommendation(
     user_profile: dict,
     news_list: list[dict],
@@ -405,6 +410,8 @@ def _build_summary_prompt(article_source_text: str, used_fallback_summary: bool)
 """
 
 
+@timed('news.summarize')
+# 処理内容を変更せず所要時間を計測する関数
 def summarize_article(news: dict) -> str:
     article_text = news.get("article_text")
     used_fallback = False
@@ -448,6 +455,8 @@ def _copy_news(news: dict) -> dict:
 
 
 # ユーザー情報をもとに、未表示ニュース10件から最推薦1件を決める関数
+@timed('news.recommend')
+# 処理内容を変更せず所要時間を計測する関数
 def recommend_news(
     user_profile: dict | None = None,
     news_list: list[dict] | None = None,
@@ -642,6 +651,8 @@ if __name__ == "__main__":
 # ==========================================
 # 保存済みニュース（10件）から最推薦1件を決める関数
 # ==========================================
+@timed('news.recommend_saved')
+# 処理内容を変更せず所要時間を計測する関数
 def recommend_from_saved_news(
     news_list: list[dict],
     user_profile: dict | None = None,

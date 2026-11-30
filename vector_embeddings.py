@@ -1,4 +1,5 @@
 """Pineconeから独立した固定Embedding設定。原ベクトルと異なる空間を混用しない。"""
+from performance_metrics import Span, timed
 import hashlib
 import json
 import math
@@ -14,13 +15,8 @@ from functools import lru_cache
 
 # RAG設定を秘密値を出力せずサーバー側ファイルから取得する関数
 def setting(name, default=None):
-    from dotenv import dotenv_values
-    from migration_tools.sheets_backup import ROOT
-    value = default
-    for path in (ROOT / '.env', ROOT / 'migration_tools' / '.env'):
-        if path.exists():
-            value = dotenv_values(path).get(name, value)
-    return os.environ.get(name, value)
+    from runtime_settings import setting as read_setting
+    return read_setting(name, default)
 
 
 # JSONを原値を維持した照合用の安定表現へ変換する関数
@@ -82,6 +78,8 @@ class LocalE5Embedder:
         self.lock = _MODEL_LOCK
 
     # queryとdocumentで異なるprefixを付け同じ固定モデルで埋め込む関数
+    @timed('embedding.legacy_generate')
+    # 処理内容を変更せず所要時間を計測する関数
     def encode(self, text, task):
         if task not in ('query', 'document') or not isinstance(text, str) or not text.strip():
             raise ValueError('埋め込み入力が不正です。')
@@ -154,15 +152,19 @@ class GeminiEmbedder:
         from google.genai import types
         config = types.EmbedContentConfig(task_type=task_type, output_dimensionality=1024)
         if self.client is not None:
-            return self.client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
+            with Span('gemini.embedding_request', api='gemini_embedding'):
+                return self.client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
         key = setting('GEMINI_API_KEY') or setting('GOOGLE_API_KEY')
         if not key:
             raise RuntimeError('Gemini Embedding用のAPIキーが未設定です。')
         options = types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1))
         with genai.Client(api_key=key, http_options=options) as client:
-            return client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
+            with Span('gemini.embedding_request', api='gemini_embedding'):
+                return client.models.embed_content(model='gemini-embedding-001', contents=text, config=config)
 
     # 本人・profile・task・原文hashで再利用し、1024次元をL2正規化する関数
+    @timed('embedding.generate')
+    # 処理内容を変更せず所要時間を計測する関数
     def encode(self, text, task, *, user_id):
         if (task not in ('query', 'document') or not isinstance(text, str) or not text.strip()
                 or not isinstance(user_id, str) or not user_id.strip()):

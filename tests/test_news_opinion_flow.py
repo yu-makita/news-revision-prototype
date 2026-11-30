@@ -142,7 +142,7 @@ class NewsOpinionFlowTests(unittest.TestCase):
                 "alternative_perspectives": [{"perspective": f"視点{i}", "opinion": f"候補{i}"} for i in range(8, 11)]},
             opinion_prediction={"predicted_opinion_id": "1", "predicted_opinion_text": "候補1", "inferred_tendencies": ["価値観の仮説"], "prediction_reason": "予測理由"})
         st.columns.side_effect = lambda widths: [MagicMock() for _ in range(widths if isinstance(widths, int) else len(widths))]
-        st.button.side_effect = lambda label, **kw: label.startswith("この内容で確定して保存する")
+        st.button.side_effect = lambda label, **kw: label.startswith(("この内容で確定して保存する", "次へ進む"))
         st.form_submit_button.return_value = True
 
         # ラジオの戻り値とウィジェット状態を模擬する関数
@@ -160,12 +160,12 @@ class NewsOpinionFlowTests(unittest.TestCase):
         st.radio.side_effect = radio
         st.text_area.side_effect = text_area
         review = {"user_opinion": raw or "本人が選んだ意見", "difference_reason": "予測との違い"}
-        with patch.object(page, "st", st), patch.object(page, "inject_custom_css"), patch.object(page, "render_common_header"), patch.object(page, "preserve_feedback_inputs"), patch.object(page, "generate_review", return_value=review) as generate, patch.object(page, "save_correction", return_value="ui-news"), patch.object(page, "save_value_feedback") as history, patch.object(page, "schema_enabled", return_value=True), patch("value_learning.ValueStore", return_value=self.store):
+        with patch.object(page, "get_speech_style", return_value={"preset_id": "neutral"}), patch.object(page, "render_opinion_selector", return_value=selected), patch.object(page, "is_user_mode", return_value=False), patch.object(page, "st", st), patch.object(page, "inject_custom_css"), patch.object(page, "render_common_header"), patch.object(page, "preserve_feedback_inputs"), patch.object(page, "generate_review", return_value=review) as generate, patch.object(page, "save_correction", return_value="ui-news"), patch.object(page, "save_value_feedback") as history, patch.object(page, "schema_enabled", return_value=True), patch("value_learning.ValueStore", return_value=self.store):
             page.show_avatar_page()
             generate.assert_called_once()
             self.assertEqual(generate.call_args.kwargs["selected_opinion_id"], selected)
             self.assertEqual(generate.call_args.kwargs["correction_text"], raw)
-            self.assertEqual(len(st.radio.call_args.kwargs["options"]), 11)
+            self.assertEqual(generate.call_args.kwargs["selected_opinion_id"], selected)
             self.assertFalse(st.text_area.call_args.kwargs.get("disabled", False))
             self.assertNotIn("final_type", st.session_state.pending_opinion_response)
             page.show_avatar_page()

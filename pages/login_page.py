@@ -1,6 +1,7 @@
 import streamlit as st
 
-from database import user_exists
+from participant_auth import authenticate
+from access_control import sign_in
 
 
 def show_login_page():
@@ -11,6 +12,7 @@ def show_login_page():
         "参加者ID",
         placeholder="例：P0001",
     ).strip().upper()
+    login_code = st.text_input("ログインコード", type="password", key="participant_login_code")
 
     if st.button(
         "ログイン",
@@ -19,14 +21,14 @@ def show_login_page():
         if not login_user_id:
             st.error("参加者IDを入力してください。")
 
-        elif user_exists(login_user_id):
-            st.session_state.user_id = login_user_id
+        elif authenticate(login_user_id, login_code):
+            sign_in(login_user_id)
             st.session_state.register_mode = False
             st.session_state.edit_profile = False
             st.rerun()
 
         else:
-            st.error("参加者IDが見つかりません。")
+            st.error("参加者IDまたはログインコードを確認してください。繰り返し失敗した場合は15分後にお試しください。")
 
     st.write("初めて利用する方")
 

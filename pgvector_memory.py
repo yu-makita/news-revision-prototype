@@ -1,4 +1,5 @@
 """PostgreSQLだけで実行する版付きRAG保存・更新・削除・検索。Pinecone依存なし。"""
+from performance_metrics import Span, timed
 import hashlib
 import json
 import uuid
@@ -64,6 +65,8 @@ class PgVectorMemoryStore:
             + (' FOR UPDATE OF h' if lock else ''), (user_id, memory_id)).fetchone()
 
     # Embeddingの計算前後で版を照合し、遅延した更新の上書きを拒否する関数
+    @timed('pgvector.register')
+    # 処理内容を変更せず所要時間を計測する関数
     def save(self, memory_id, user_id, memory_type, text, metadata=None, expected_version=None):
         fields = memory_metadata(memory_id, user_id, memory_type, text, metadata)
         fingerprint = content_hash(fields)
@@ -87,7 +90,7 @@ class PgVectorMemoryStore:
                 self.embedder.note_database_reuse()
         else:
             values = validated_vector(encode_for_user(self.embedder, text, 'document', user_id), 1024, True)
-        with self.database.transaction() as conn:
+        with Span('pgvector.persist'), self.database.transaction() as conn:
             self.ready_profile(conn)
             current = self.head(conn, user_id, memory_id, True)
             current_id = str(current[0]) if current else None
@@ -112,6 +115,8 @@ class PgVectorMemoryStore:
             lock_version=rag.pgvector_heads.lock_version+1''', (user_id, key, version))
 
     # 本人の現在記憶を版識別子とともに読み出す関数
+    @timed('pgvector.fetch')
+    # 処理内容を変更せず所要時間を計測する関数
     def fetch(self, user_id, memory_id):
         if not user_id or not memory_id:
             raise ValueError('ユーザーIDと記憶IDが必要です。')
@@ -123,6 +128,8 @@ class PgVectorMemoryStore:
             return {'id': memory_id, 'version_id': str(row[0]), 'fields': row[2]}
 
     # 明示指定された本人の記憶を履歴の残るtombstone版で非表示にする関数
+    @timed('pgvector.tombstone')
+    # 処理内容を変更せず所要時間を計測する関数
     def delete(self, user_id, memory_id, expected_version=None):
         if not user_id or not memory_id:
             raise ValueError('ユーザーIDと記憶IDが必要です。')
@@ -143,6 +150,8 @@ class PgVectorMemoryStore:
             return True
 
     # 所有者・現在版・確認状態・メタデータで絞り、正確なcosine類似順を返す関数
+    @timed('pgvector.search')
+    # 処理内容を変更せず所要時間を計測する関数
     def search(self, user_id, query_text, memory_type=None, top_k=5, metadata_filter=None, fields=None):
         if not isinstance(user_id, str) or not user_id.strip() or not isinstance(query_text, str):
             raise ValueError('検索する本人と文章が必要です。')
@@ -159,7 +168,7 @@ class PgVectorMemoryStore:
         with self.database.connection() as conn:
             self.ready_profile(conn)
         query_vector = validated_vector(encode_for_user(self.embedder, query_text, 'query', user_id), 1024, True)
-        with self.database.connection() as conn:
+        with Span('pgvector.similarity_sql'), self.database.connection() as conn:
             profile = self.ready_profile(conn)
             # exact searchを採用し、ANN後のフィルターによる件数不足を避ける。
             rows = conn.execute('''SELECT v.memory_id,v.metadata,

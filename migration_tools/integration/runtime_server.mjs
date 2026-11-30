@@ -29,7 +29,8 @@ function canonical(value) {
 async function main() {
   const relative = path.relative(path.join(root, 'local_backups'), directory);
   if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('path');
-  const vectorMode = process.argv[3] === 'vector';
+  const jobsMode = process.argv[3] === 'jobs';
+  const vectorMode = process.argv[3] === 'vector' || jobsMode;
   if (vectorMode) {
     const { vector } = await import('@electric-sql/pglite-pgvector');
     db = await PGlite.create({ extensions: { vector } });
@@ -53,10 +54,17 @@ async function main() {
     step = 'vector_additive_ddl';
     await db.exec(await fs.readFile(path.join(root, 'migration_tools/002_pgvector.sql'), 'utf8'));
   }
+  if (jobsMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/003_correction_jobs.sql'), 'utf8'));
+  await db.exec(await fs.readFile(path.join(root, 'migration_tools/004_speech_style_profiles.sql'), 'utf8'));
+  await db.exec(await fs.readFile(path.join(root, 'migration_tools/005_participant_credentials.sql'), 'utf8'));
   server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55437, inspect: false, debug: false, maxConnections: 4 });
   await server.start();
   step = 'python_runtime_tests';
-  const testModule = vectorMode ? 'migration_tools.integration.vector_tests' : 'migration_tools.integration.runtime_tests';
+  const testModule = process.argv[3] === 'access' ? 'migration_tools.integration.access_tests'
+    : process.argv[3] === 'speech' ? 'migration_tools.integration.speech_tests'
+    : jobsMode ? 'migration_tools.integration.outbox_tests'
+    : process.argv[3] === 'pool' ? 'migration_tools.integration.pool_tests'
+    : vectorMode ? 'migration_tools.integration.vector_tests' : 'migration_tools.integration.runtime_tests';
   const child = spawn(path.join(root, 'venv/Scripts/python.exe'), ['-X', 'utf8', '-m', testModule],
     { cwd: root, windowsHide: true, env: { ...process.env, RUNTIME_PG_INTEGRATION: 'isolated_fixture' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
@@ -75,9 +83,18 @@ async function main() {
   step = 'migrated_data_unchanged';
   const checks = JSON.parse(await fs.readFile(path.join(directory, 'checks.json'), 'utf8'));
   for (const check of checks) {
+    if (check.name === 'rls_enabled_all_tables') {
+      check.expected_rows.push({ table_name: 'app.speech_style_profiles', enabled: true });
+      check.expected_rows.push({ table_name: 'private.participant_credentials', enabled: true });
+    }
     if (vectorMode && check.name === 'rls_enabled_all_tables') {
       for (const name of ['pinecone_imports','pinecone_archive','pgvector_memories','pgvector_versions','pgvector_heads','pgvector_backend']) {
         check.expected_rows.push({ table_name: 'rag.' + name, enabled: true });
+      }
+      if (jobsMode) {
+        for (const name of ['correction_jobs','correction_job_leases']) {
+          check.expected_rows.push({ table_name: 'private.' + name, enabled: true });
+        }
       }
     }
     const rows = (await db.query(check.sql)).rows.map(r => JSON.parse(r.row));

@@ -60,19 +60,24 @@ def public_settings(settings):
             "target": f"{host}:{port}/{database}" if host else None}
 
 
-# 設定とTLS条件を検証してDB接続を作る関数
-def connect(settings):
+# 接続作成とプール作成で共通の接続設定・TLS条件を検証する関数
+def validate_connection_settings(settings):
     public = public_settings(settings)
     if public["missing"] or public["placeholders"]:
         raise ValueError("接続設定が未完了です。")
     if settings["sslmode"] != "verify-full":
         raise ValueError("リモート接続はPGSSLMODE=verify-fullが必要です。")
-    import psycopg
     # 起動オプション等の予期しないDSNパラメータを取り込まない。
     allowed = {"host", "port", "dbname", "user", "password", "passfile", "sslmode", "sslrootcert",
                "connect_timeout", "application_name"}
     if set(settings) - allowed:
         raise ValueError("接続設定に未対応のパラメータがあります。")
+
+
+# 設定とTLS条件を検証してDB接続を作る関数
+def connect(settings):
+    validate_connection_settings(settings)
+    import psycopg
     return psycopg.connect(**settings, autocommit=True)
 
 

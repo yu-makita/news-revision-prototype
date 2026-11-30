@@ -1,4 +1,5 @@
 """既存11表に対するアプリ用PostgreSQL境界。Google接続・DDL・データ削除は行わない。"""
+from performance_metrics import Span, timed
 import hashlib
 import json
 import re
@@ -38,6 +39,8 @@ def application_record(record):
 
 
 # サーバー側設定だけから接続を作り認証情報を例外に出さない関数
+@timed('db.connect')
+# 処理内容を変更せず所要時間を計測する関数
 def connect_application():
     from migration_tools.postgres import connection_settings, connect
     try:
@@ -66,18 +69,26 @@ class PostgresDatabase:
     # 本番またはローカル統合テストの接続ファクトリを受け取る関数
     def __init__(self, connect_fn=None):
         self.connect_fn = connect_fn or connect_application
+        self._pooled = connect_fn is None
 
-    # 接続を操作ごとに閉じ、SQL例外の秘密値を出さない関数
+    # 同じ操作では接続を再利用し最外の利用後にプールへ返す関数
     @contextmanager
     # 対象のデータ操作を実行する関数
     def connection(self):
         existing = _connection.get()
         if existing is not None:
+            with Span('db.context_reuse') as span:
+                span.record_db_acquisition('context')
             yield existing
             return
         import psycopg
         try:
-            with self.connect_fn() as conn:
+            if self._pooled:
+                from postgres_pool import application_connection
+                lease = application_connection()
+            else:
+                lease = self.connect_fn()  # 移行・バッチ・テストが明示注入した接続は従来通り。
+            with lease as conn:
                 token = _connection.set(conn)
                 try:
                     yield conn
@@ -92,7 +103,12 @@ class PostgresDatabase:
     def transaction(self):
         with self.connection() as conn:
             with conn.transaction():
-                conn.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK,))
+                with Span('db.write_lock_wait'):
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (WRITE_LOCK,))
+                from correction_jobs import worker_fence
+                fence = worker_fence.get()
+                if fence is not None:
+                    fence(conn)
                 yield conn
 
     # 登録ボタンの同じ要求に同じ参加者IDを返すための識別子を保持する関数
@@ -118,13 +134,47 @@ class PostgresDatabase:
             raise ValueError("未対応のデータ表です。")
         return PostgresTable(self, name)
 
+    def get_speech_style(self, user_id):
+        from access_control import require_owner
+        require_owner(user_id)
+        from speech_style import initial_profile
+        from psycopg.errors import UndefinedTable
+        with self.connection() as conn:
+            try:
+                with conn.transaction():
+                    row = conn.execute("SELECT profile FROM app.speech_style_profiles WHERE user_id=%s",
+                                       (user_id.strip().upper(),)).fetchone()
+            except UndefinedTable:
+                # Read compatibility during rollout; writes still fail atomically
+                # until the migration is installed, never silently losing choice.
+                return initial_profile()
+            return row[0] if row else initial_profile()
+
+    def save_speech_style(self, user_id, style_id):
+        from access_control import require_owner
+        require_owner(user_id, write=True)
+        from speech_style import PRESETS, initial_profile
+        if style_id not in PRESETS:
+            raise ValueError("話し方の設定が不正です。")
+        with self.transaction() as conn:
+            conn.execute("""INSERT INTO app.speech_style_profiles(user_id,profile) VALUES(%s,%s::jsonb)
+                ON CONFLICT(user_id) DO UPDATE SET
+                profile=app.speech_style_profiles.profile || EXCLUDED.profile, updated_at=now()""",
+                (user_id.strip().upper(), json.dumps(initial_profile(style_id))))
+
     # 表名を固定定義からSQL識別子へ変換する関数
     def table_sql(self, name):
         from psycopg import sql
         return sql.Identifier("app", TABLES[name])
 
     # 指定本人のレコードだけをSQLで読み出す関数
+    @timed('db.read')
+    # 処理内容を変更せず所要時間を計測する関数
     def records(self, name, user_id=None):
+        from access_control import in_web_session, registration_in_progress, actor, require_owner
+        if name != "daily_news" and in_web_session() and not registration_in_progress():
+            user_id = user_id or actor()
+            require_owner(user_id)
         from psycopg import sql
         from psycopg.rows import dict_row
         with self.connection() as conn:
@@ -137,7 +187,11 @@ class PostgresDatabase:
                 return [application_record(r) for r in cursor.fetchall()]
 
     # DBの現在版ビューで本人確認・分類・版を一度に検証して値を返す関数
+    @timed('db.current_values_read')
+    # 処理内容を変更せず所要時間を計測する関数
     def current_values(self, user_id):
+        from access_control import require_owner
+        require_owner(user_id)
         from psycopg import sql
         from psycopg.rows import dict_row
         with self.connection() as conn:
@@ -200,7 +254,12 @@ class PostgresDatabase:
             return cursor.fetchone()
 
     # 新規レコードを原本と関連投影ごと保存して同一内容の再試行を無害にする関数
+    @timed('db.append')
+    # 処理内容を変更せず所要時間を計測する関数
     def append(self, name, record):
+        from access_control import require_owner
+        if name != "daily_news":
+            require_owner(record.get("user_id"), write=True)
         record = {k: text_value(record.get(k)) for k in COLUMNS[name]}
         with self.transaction() as conn:
             old = self.existing(conn, name, record)
@@ -231,7 +290,11 @@ class PostgresDatabase:
             return application_record(record)
 
     # 既存原本の不変性を確認し同期状態か明示編集の投影だけを更新する関数
+    @timed('db.value_write')
+    # 処理内容を変更せず所要時間を計測する関数
     def put_value(self, name, record, mutable=False):
+        from access_control import require_owner
+        require_owner(record.get("user_id"), write=True)
         from value_store import HEADERS, comparable_cell
         with self.transaction() as conn:
             old = self.existing(conn, name, record)
@@ -263,6 +326,9 @@ class PostgresDatabase:
 
     # 物理行位置ではなく固定の原本UUIDを条件に列を更新する関数
     def update_columns(self, conn, name, old, changes):
+        from access_control import require_owner
+        if name != "daily_news":
+            require_owner(old.get("user_id"), write=True)
         from psycopg import sql
         if changes:
             conn.execute(sql.SQL("UPDATE {} SET {} WHERE raw_row_id=%s").format(self.table_sql(name),
@@ -417,7 +483,12 @@ class PostgresTable:
         number = int(re.search(r"\d+", range_name)[0]) - 2
         with self.database.transaction() as conn:
             with conn.cursor(row_factory=dict_row) as cursor:
-                cursor.execute("SELECT * FROM app.participants ORDER BY source_ordinal,ingested_at,raw_row_id OFFSET %s LIMIT 1 FOR UPDATE", (number,))
+                from access_control import in_web_session, registration_in_progress, actor, require_owner
+                if in_web_session() and not registration_in_progress():
+                    require_owner(actor(), write=True)
+                    cursor.execute("SELECT * FROM app.participants WHERE user_id=%s FOR UPDATE", (actor(),))
+                else:
+                    cursor.execute("SELECT * FROM app.participants ORDER BY source_ordinal,ingested_at,raw_row_id OFFSET %s LIMIT 1 FOR UPDATE", (number,))
                 old = cursor.fetchone()
             if not old:
                 raise ValueError("ユーザーが見つかりません。")

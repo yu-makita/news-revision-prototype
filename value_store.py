@@ -1,4 +1,5 @@
 """PostgreSQLの価値観原本・版・Pinecone同期状態。旧表形式は明示モックのみ。"""
+from performance_metrics import timed
 import json
 import threading
 from contextlib import nullcontext
@@ -136,6 +137,8 @@ class ValueStore:
 
     # 本人のレコードだけを読み出す関数
     def rows(self, name, user_id):
+        from access_control import require_owner
+        require_owner(user_id)
         if not user_id:
             raise ValueError("ユーザーIDが必要です。")
         from postgres_storage import PostgresDatabase
@@ -161,7 +164,11 @@ class ValueStore:
         return result
 
     # 原本を固定IDで保存して異なる内容の再利用を拒否する関数
+    @timed('values.db_save')
+    # 処理内容を変更せず所要時間を計測する関数
     def put(self, name, record, mutable=False):
+        from access_control import require_owner
+        require_owner(record.get("user_id"), write=True)
         headers = HEADERS[name]
         key = headers[0]
         if not record.get(key) or not record.get("user_id"):
@@ -196,6 +203,8 @@ class ValueStore:
             return record
 
     # 原本を先に保存して同期待ち状態を永続化する関数
+    @timed('values.stage')
+    # 処理内容を変更せず所要時間を計測する関数
     def stage(self, name, record):
         record = dict(record)
         record["schema_version"] = SCHEMA_VERSION
@@ -206,6 +215,8 @@ class ValueStore:
         return self.put(name, record)
 
     # 本人の同期待ち原本を再送して成功と失敗を記録する関数
+    @timed('rag.sync', failed_key="failed")
+    # 処理内容を変更せず所要時間を計測する関数
     def sync(self, user_id, save_fn=None):
         if save_fn is None:
             from pinecone_client import save_memory
@@ -236,10 +247,10 @@ class ValueStore:
                     self.put(name, row, mutable=True)
                     report["synced"] += 1
                 except Exception as exc:
-                    row["pinecone_sync_status"], row["sync_error"] = "failed", str(exc)
+                    row["pinecone_sync_status"], row["sync_error"] = "failed", type(exc).__name__
                     self.put(name, row, mutable=True)
                     report["failed"] += 1
-                    report["errors"].append({"id": row[HEADERS[name][0]], "reason": str(exc)})
+                    report["errors"].append({"id": row[HEADERS[name][0]], "reason": type(exc).__name__})
         return report
 
 

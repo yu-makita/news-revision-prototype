@@ -55,6 +55,8 @@ def test_connection():
 
 # ユーザーの記憶とメタデータをPineconeに登録する関数
 def save_memory(memory_id, user_id, memory_type, text, metadata=None):
+    from access_control import require_owner
+    require_owner(user_id, write=True)
     check_rag_writes()
     if rag_backend() == "pgvector":
         from pgvector_memory import PgVectorMemoryStore
@@ -85,6 +87,8 @@ def save_memory(memory_id, user_id, memory_type, text, metadata=None):
 
 # 指定ユーザーの記憶をPineconeから検索する関数
 def search_memories(user_id, query_text, memory_type=None, top_k=5, metadata_filter=None, fields=None):
+    from access_control import require_owner
+    require_owner(user_id)
     if not isinstance(user_id, str) or not user_id.strip():
         raise ValueError("検索対象の本人IDが必要です。")
     if rag_backend() == "pgvector":
@@ -124,6 +128,8 @@ def search_memories(user_id, query_text, memory_type=None, top_k=5, metadata_fil
 
 # pgvectorの版管理付き更新を同じ記憶IDに対して実行する関数
 def update_memory(memory_id, user_id, memory_type, text, metadata=None, expected_version=None):
+    from access_control import require_owner
+    require_owner(user_id, write=True)
     check_rag_writes()
     if rag_backend() != "pgvector":
         raise ValueError("Pinecone原本の更新はこの操作では許可されていません。")
@@ -133,6 +139,8 @@ def update_memory(memory_id, user_id, memory_type, text, metadata=None, expected
 
 # Pineconeを削除せずpgvectorだけで記憶を論理削除する関数
 def delete_memory(user_id, memory_id, expected_version=None):
+    from access_control import require_owner
+    require_owner(user_id, write=True)
     check_rag_writes()
     if rag_backend() != "pgvector":
         raise ValueError("Pinecone原本の削除は禁止されています。")
@@ -142,6 +150,8 @@ def delete_memory(user_id, memory_id, expected_version=None):
 
 # pgvectorの本人の現在記憶を取得する関数
 def fetch_memory(user_id, memory_id):
+    from access_control import require_owner
+    require_owner(user_id)
     if rag_backend() != "pgvector":
         raise ValueError("この取得APIはpgvector用です。Pinecone原本は読取バックアップで確認してください。")
     from pgvector_memory import PgVectorMemoryStore

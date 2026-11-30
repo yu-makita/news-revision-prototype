@@ -1,2 +1,15 @@
 [theme]
 primaryColor = "#1F77D0"
+
+[client]
+showErrorDetails = "none"
+showSidebarNavigation = false
+
+[server]
+headless = true
+enableXsrfProtection = true
+enableCORS = true
+maxUploadSize = 5
+
+[browser]
+gatherUsageStats = false

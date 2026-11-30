@@ -144,7 +144,7 @@ class ValuePipelineTests(unittest.TestCase):
         st.session_state = {}
         st.radio.return_value = RATINGS[0]
         st.button.side_effect = [False, True, False]
-        with patch.object(ui, "st", st), patch.object(ui, "schema_enabled", return_value=True), patch.object(ui, "ValueStore", return_value=self.store):
+        with patch.object(ui, "is_user_mode", return_value=False), patch.object(ui, "st", st), patch.object(ui, "schema_enabled", return_value=True), patch.object(ui, "ValueStore", return_value=self.store):
             ui.render_common_value_review("P0001")
         self.assertEqual(confirmed_common_values("P0001", self.store)[0]["common_value_id"], row["common_value_id"])
         st.success.assert_called_once()
