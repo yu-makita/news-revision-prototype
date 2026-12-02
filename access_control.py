@@ -5,6 +5,7 @@ from functools import wraps
 
 _registration = ContextVar("registration_access", default=False)
 _shared_owner = ContextVar("shared_persona_owner", default=None)
+_admin_subject = ContextVar("admin_subject", default=None)
 
 
 def in_web_session():
@@ -28,6 +29,8 @@ def require_owner(user_id, *, write=False):
     if not in_web_session() or _registration.get():
         return
     uid = actor()
+    if is_admin() and _admin_subject.get() == user_id:
+        return
     if uid and (uid == user_id or (not write and _shared_owner.get() == user_id)):
         return
     raise PermissionError("この参加者のデータにはアクセスできません。")
@@ -95,7 +98,19 @@ def is_admin():
     if not in_web_session():
         return False
     import streamlit as st
-    return bool(actor() and st.session_state.get("_admin_user_id") == actor())
+    return bool(st.session_state.get("_admin_authenticated") is True
+                or (actor() and st.session_state.get("_admin_user_id") == actor()))
+
+
+@contextmanager
+def admin_subject(user_id):
+    """Explicit management scope; never changes participant identity."""
+    require_admin()
+    token = _admin_subject.set(user_id)
+    try:
+        yield
+    finally:
+        _admin_subject.reset(token)
 
 
 def require_admin():
@@ -103,9 +118,12 @@ def require_admin():
         raise PermissionError("管理者認証が必要です。")
 
 
-def sign_in(user_id):
+def sign_in(user_id, *, preserve_admin=False):
     """Establish the session's selected ID; pilot login does not verify identity."""
     import streamlit as st
     # Drop prior participant caches, unfinished drafts and admin elevation.
+    keep_admin = preserve_admin and is_admin()
     st.session_state.clear()
     st.session_state.update(user_id=user_id, _authenticated_user_id=user_id, ui_mode="ユーザー")
+    if keep_admin:
+        st.session_state._admin_authenticated = True

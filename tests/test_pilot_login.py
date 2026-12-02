@@ -34,8 +34,8 @@ class PilotLoginTests(unittest.TestCase):
     def test_login_form_has_only_id_and_login_with_pilot_notice(self):
         app = self.app()
         self.assertEqual([t.label for t in app.text_input], ["参加者ID"])
-        self.assertEqual([b.label for b in app.main.button], ["ログイン"])
-        self.assertEqual([b.label for b in app.sidebar.button], ["新規登録"])
+        self.assertEqual([b.label for b in app.main.button], ["ログイン", "新規登録", "管理者モードへ"])
+        self.assertEqual([b.label for b in app.sidebar.button], [])
         self.assertTrue(any("本人確認なし" in c.value and "本番公開" in c.value for c in app.caption))
 
     def test_existing_id_login_normalizes_id_without_granting_admin(self):
@@ -59,7 +59,7 @@ class PilotLoginTests(unittest.TestCase):
 
     def test_registration_navigation_remains_available(self):
         app = self.app()
-        app.sidebar.button[0].click().run()
+        next(b for b in app.main.button if b.label == "新規登録").click().run()
         self.assertTrue(app.session_state["register_mode"])
 
     def test_id_lookup_needs_no_credential_or_profile_read(self):

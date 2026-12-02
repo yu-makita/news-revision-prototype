@@ -58,24 +58,67 @@ def valid_invite(code):
     return len(expected) >= 16 and hmac.compare_digest(str(code).encode(), expected.encode())
 
 
+def authenticate_admin(code):
+    from runtime_settings import setting
+    expected = setting("ADMIN_ACCESS_CODE", "")
+    return bool(expected and hmac.compare_digest(str(code).encode(), str(expected).encode()))
+
+
+def logout_admin():
+    import streamlit as st
+    for key in ("_admin_authenticated", "_admin_user_id", "admin_console", "admin_login_mode", "admin_password", "_news_ui_mode"):
+        st.session_state.pop(key, None)
+    st.session_state.ui_mode = "ユーザー"
+
+
+def show_admin_login_page():
+    import streamlit as st
+    st.subheader("管理者ログイン")
+    with st.form("admin_login_form", enter_to_submit=True, border=False):
+        code = st.text_input("管理者パスワード", type="password", key="admin_password", autocomplete="current-password")
+        submitted = st.form_submit_button("管理者としてログイン", type="primary")
+    if submitted:
+        if authenticate_admin(code):
+            st.session_state._admin_authenticated = True
+            st.session_state.admin_console = True
+            st.session_state.admin_login_mode = False
+            st.session_state.ui_mode = "開発者"
+            st.session_state.pop("admin_password", None)
+            st.rerun()
+        else:
+            st.error("認証できませんでした。")
+    if st.button("通常ログインに戻る"):
+        st.session_state.admin_login_mode = False
+        st.session_state.pop("admin_password", None)
+        st.rerun()
+
+
 def render_admin_access():
     import streamlit as st
     from access_control import actor, is_admin
     from runtime_settings import setting
-    if not actor():
-        return
     if is_admin():
-        if st.sidebar.button("管理者アクセスを終了"):
-            st.session_state.pop("_admin_user_id", None)
-            st.session_state.ui_mode = "ユーザー"
+        if st.session_state.get("admin_console"):
+            if st.sidebar.button("ニュース推薦の動作確認へ"):
+                st.session_state.admin_console = False
+                st.session_state.ui_mode = st.session_state.get("_news_ui_mode", "ユーザー")
+                st.rerun()
+        elif st.sidebar.button("研究データ管理"):
+            st.session_state._news_ui_mode = st.session_state.get("ui_mode", "ユーザー")
+            st.session_state.admin_console = True
+            st.rerun()
+        if st.sidebar.button("管理者ログアウト" if st.session_state.get("_admin_authenticated") else "管理者アクセスを終了"):
+            logout_admin()
             st.rerun()
         return
-    # Dedicated researcher URL; ordinary participant navigation has no admin entry.
-    if st.query_params.get("admin") != "1":
+    if not actor():
         return
-    with st.sidebar.expander("管理者ログイン"):
-        code = st.text_input("管理者コード", type="password", key="admin_access_code")
-        if st.button("管理者として認証"):
+    # Participant development access elevates this session without entering the research console.
+    with st.sidebar.expander("開発者モードを使う"):
+        with st.form("developer_auth_form", enter_to_submit=True, border=False):
+            code = st.text_input("管理者コード", type="password", key="admin_access_code", autocomplete="current-password")
+            submitted = st.form_submit_button("管理者として認証")
+        if submitted:
             expected = setting("ADMIN_ACCESS_CODE", "")
             if expected and hmac.compare_digest(code.encode(), expected.encode()):
                 st.session_state._admin_user_id = actor()

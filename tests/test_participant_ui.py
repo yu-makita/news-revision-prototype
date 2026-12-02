@@ -123,7 +123,7 @@ def select(*args):
 render_news_list(news, news[0], select)
 ''').run()
         card = app.button(key="participant_news_long_0")
-        self.assertEqual(card.label.split("\n\n"), ["科学 · おすすめ", title])
+        self.assertEqual(card.label.split("\n\n"), ["✨ AIのおすすめ · 科学", title])
         card.click().run()
         self.assertFalse(app.exception)
         self.assertNotIn("confirmed", app.session_state)

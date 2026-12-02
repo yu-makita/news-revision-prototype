@@ -22,7 +22,8 @@ def show_login_page():
             st.error("参加者IDを入力してください。")
 
         elif user_exists(login_user_id):
-            sign_in(login_user_id)
+            from access_control import is_admin
+            sign_in(login_user_id, preserve_admin=is_admin())
             st.session_state.register_mode = False
             st.session_state.edit_profile = False
             st.rerun()
@@ -30,7 +31,9 @@ def show_login_page():
         else:
             st.error("参加者IDが見つかりません。")
 
-    # Keep registration accessible without adding another control to the login form.
-    if st.sidebar.button("新規登録"):
+    if st.button("新規登録"):
         st.session_state.register_mode = True
+        st.rerun()
+    if st.button("管理者モードへ"):
+        st.session_state.admin_login_mode = True
         st.rerun()

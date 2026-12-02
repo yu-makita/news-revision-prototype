@@ -79,7 +79,8 @@ class AdminEntryTests(unittest.TestCase):
         app = AppTest.from_string(ADMIN_SCRIPT).run()
         self.assertFalse(app.exception)
         self.assertFalse(app.session_state["admin_result"])
-        self.assertFalse(app.text_input)
+        self.assertEqual([e.label for e in app.expander], ["開発者モードを使う"])
+        self.assertFalse(app.radio)
         self.assertNotIn("管理者ログイン", [e.label for e in app.expander])
 
     def test_separate_admin_url_accepts_configured_code_and_retains_drafts(self):

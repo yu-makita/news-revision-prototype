@@ -61,7 +61,8 @@ async function main() {
   server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55437, inspect: false, debug: false, maxConnections: 4 });
   await server.start();
   step = 'python_runtime_tests';
-  const testModule = process.argv[3] === 'profile' ? 'migration_tools.integration.profile_tests'
+  const testModule = process.argv[3] === 'history' ? 'migration_tools.integration.history_tests'
+    : process.argv[3] === 'profile' ? 'migration_tools.integration.profile_tests'
     : process.argv[3] === 'access' ? 'migration_tools.integration.access_tests'
     : process.argv[3] === 'speech' ? 'migration_tools.integration.speech_tests'
     : jobsMode ? 'migration_tools.integration.outbox_tests'

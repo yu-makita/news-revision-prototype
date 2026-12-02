@@ -1,7 +1,7 @@
 import streamlit as st
 from runtime_settings import bootstrap_streamlit, validate_public_configuration
 bootstrap_streamlit()
-from participant_ui import render_mode_switch, is_user_mode
+from participant_ui import render_mode_switch, is_user_mode, preserve_mode_inputs
 from pages.login_page import show_login_page
 from pages.register_page import show_register_page
 from pages.home_page import show_home_page
@@ -28,12 +28,14 @@ except Exception:
     st.error("公開設定が未完了です。管理者がSecretsと接続設定を確認してください。")
     st.stop()
 
-from access_control import actor
+from access_control import actor, is_admin
 if st.session_state.get("user_id") and actor() is None:
     st.session_state.clear()
 from participant_auth import render_admin_access
+preserve_mode_inputs()
 render_admin_access()
-render_mode_switch()
+if not (is_admin() and st.session_state.get("admin_console")):
+    render_mode_switch()
 
 # ==========================================
 # アプリ全体のアクセントカラー
@@ -86,11 +88,9 @@ if "app_mode" not in st.session_state:
 # ==========================================
 # アプリタイトル
 # ==========================================
-st.title("ニュース推薦・分身AI")
-
-st.write(
-    "ユーザー情報をもとに、興味を持ちそうなニュースを推薦します。"
-)
+if not (is_admin() and st.session_state.get("admin_console")):
+    st.title("ニュース推薦・分身AI")
+    st.write("ユーザー情報をもとに、興味を持ちそうなニュースを推薦します。")
 
 
 # ==========================================
@@ -98,7 +98,14 @@ st.write(
 # ==========================================
 
 # 未ログイン
-if st.session_state.user_id is None:
+from access_control import is_admin
+if is_admin() and st.session_state.get("admin_console"):
+    from pages.admin_page import show_admin_page
+    show_admin_page()
+elif st.session_state.get("admin_login_mode"):
+    from participant_auth import show_admin_login_page
+    show_admin_login_page()
+elif st.session_state.user_id is None:
 
     # 新規登録画面
     if st.session_state.register_mode:

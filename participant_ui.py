@@ -12,11 +12,15 @@ def is_user_mode():
     return st.session_state.get("ui_mode", "ユーザー") == "ユーザー"
 
 
-def render_mode_switch():
+def preserve_mode_inputs():
     # Detach widget state from widget lifetime, including hidden management inputs.
     for key in list(st.session_state):
         if key.startswith(("review_", "tendency_", "participant_edit_", "participant_reason_", "participant_news_preview", "opinion_", "user_custom_value_", "common_value_input_", "saved_correction_")):
             st.session_state[key] = st.session_state[key]
+
+
+def render_mode_switch():
+    preserve_mode_inputs()
     from access_control import is_admin
     if is_admin():
         st.sidebar.radio("表示モード", ("ユーザー", "開発者"), key="ui_mode", horizontal=True)
@@ -34,6 +38,7 @@ def render_mode_switch():
 
 def render_news_list(news_items, recommended, select):
     st.subheader("気になるニュースを選んでください")
+    recommended_id = (recommended or {}).get("news_id")
     preview_key = "participant_news_preview"
     def preview(news_id):
         st.session_state[preview_key] = news_id
@@ -51,6 +56,16 @@ def render_news_list(news_items, recommended, select):
     .st-key-participant_news_grid button[kind="primary"] {background:#4F46E5!important;
       border:2px solid #4F46E5!important;}
     .st-key-participant_news_grid button[kind="primary"] * {color:#FFFFFF!important;}
+    .st-key-participant_news_grid .st-key-participant_ai_recommendation div.stButton > button {
+      background-color:#FDE68A!important;background-image:none!important;
+      border:2px solid #D97706!important;box-shadow:none!important;}
+    .st-key-participant_news_grid .st-key-participant_ai_recommendation div.stButton > button,
+    .st-key-participant_news_grid .st-key-participant_ai_recommendation div.stButton > button * {color:#713F12!important;}
+    .st-key-participant_news_grid .st-key-participant_ai_recommendation div.stButton > button:hover {
+      background-color:#FCD34D!important;border-color:#B45309!important;}
+    .st-key-participant_news_grid .st-key-participant_ai_recommendation div.stButton > button[kind="primary"] {
+      border:3px solid #92400E!important;box-shadow:inset 0 0 0 1px #92400E!important;}
+    .st-key-participant_ai_recommendation button p:first-child {font-weight:800!important;}
     .st-key-participant_news_grid [data-testid="stHorizontalBlock"] {gap:12px!important;}
     @media(max-width:640px) {
       .st-key-participant_news_grid [data-testid="stColumn"] {min-width:0!important;flex:1 1 100%!important;}
@@ -64,8 +79,9 @@ def render_news_list(news_items, recommended, select):
                 news = news_items[index]
                 selected = st.session_state.get(preview_key) == news["news_id"]
                 category = str(news.get("category") or "ニュース")
-                label = ("✓ " if selected else "") + category + (" · おすすめ" if index == 0 else "")
-                with columns[index - start]:
+                is_recommended = bool(recommended_id and news['news_id'] == recommended_id)
+                label = ("✓ " if selected else "") + ("✨ AIのおすすめ · " if is_recommended else "") + category
+                with columns[index - start], st.container(key="participant_ai_recommendation" if is_recommended else f"participant_news_card_{index}"):
                     st.button(label + "\n\n" + str(news.get("title", "タイトルなし")),
                               key=f"participant_news_{news['news_id']}_{index}",
                               type="primary" if selected else "secondary", use_container_width=True,
@@ -74,10 +90,15 @@ def render_news_list(news_items, recommended, select):
     if news:
         with st.container(border=True):
             st.caption("選択中の記事")
-            st.write("**" + str(news.get("title", "")) + "**")
+            from html import escape
+            from urllib.parse import urlsplit
+            title = str(news.get("title", ""))
+            url = str(news.get("url") or "")
+            if urlsplit(url).scheme.lower() in ("http", "https"):
+                st.markdown(f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;overflow-wrap:anywhere;">{escape(title)}</a>', unsafe_allow_html=True)
+            else:
+                st.write("**" + title + "**")
             st.write(news.get("ai_summary") or news.get("summary") or "概要がありません。")
-            if news.get("url"):
-                st.link_button("元の記事を開く", news["url"])
             if st.button("この記事で進む", key="participant_news_confirm", type="primary", use_container_width=True):
                 select(news["news_id"], news_items, recommended)
     if st.button("読みたいニュースがない", use_container_width=True):
