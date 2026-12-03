@@ -135,13 +135,13 @@ def register(profile, request_id, access_code=None):
     st.session_state["saved_profile"] = profile
     return "P1"
 if "saved_profile" not in st.session_state:
-    with patch("pages.register_page.register_user", side_effect=register), patch("pages.register_page.valid_invite", return_value=True), patch("pages.register_page.sign_in"):
+    with patch("pages.register_page.register_user", side_effect=register), patch("pages.register_page.sign_in"):
         show_register_page()
 '''
         app = AppTest.from_string(registration, default_timeout=30).run()
         app.text_input(key="basic_profile_new_display_name").set_value("登録テスト").run()
         app.button(key="speech_card_registration_speech_style_frank").click().run()
-        self.assertFalse(any("ログインコード" in t.label for t in app.text_input))
+        self.assertFalse(any(any(word in t.label for word in ("ログインコード", "招待", "紹介")) for t in app.text_input))
         next(b for b in app.button if b.label == "登録する").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.session_state["saved_profile"]["speech_style_id"], "frank")

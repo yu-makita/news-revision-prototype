@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
 
@@ -56,6 +56,8 @@ def database_write(function):
     @wraps(function)
     # 本番PostgreSQLだけを書込トランザクションで囲む関数
     def wrapped(*args, **kwargs):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         import database
         backend = database.get_spreadsheet()
         if not isinstance(backend, PostgresDatabase):
@@ -101,6 +103,8 @@ class PostgresDatabase:
     @contextmanager
     # 対象のデータ操作を実行する関数
     def transaction(self):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         with self.connection() as conn:
             with conn.transaction():
                 with Span('db.write_lock_wait'):
@@ -305,14 +309,20 @@ class PostgresDatabase:
                         if any(text_value(row.get(k)) != record[k] for k in ("ai_hypothesis", "user_rating", "user_correction")):
                             raise ValueError("保存済みの評価原本と再試行内容が異なります。")
                         return row
-            metadata = self.provenance(conn, name, record)
-            if name in ("corrections", "value_feedback", "correction_evidence", "correction_revisions", "individual_values"):
-                self.correction_identity(conn, record, metadata["raw_row_id"])
-            data = dict(record, **metadata)
-            if name in ("news_history", "sessions", "daily_news"):
-                data["event_id"] = uuid.uuid4()
-            self.insert(conn, "app." + TABLES[name], data)
-            self.project(conn, name, record, metadata)
+            # News presentations issue audit + projection INSERTs in a fixed
+            # order. Pipeline their wire round trips without changing SQL,
+            # savepoints, locking, per-row logging, or the outer atomic save.
+            # fetchone() in provenance synchronizes before using the ordinal;
+            # leaving the pipeline synchronizes errors before append returns.
+            with conn.pipeline() if name == "news_history" else nullcontext():
+                metadata = self.provenance(conn, name, record)
+                if name in ("corrections", "value_feedback", "correction_evidence", "correction_revisions", "individual_values"):
+                    self.correction_identity(conn, record, metadata["raw_row_id"])
+                data = dict(record, **metadata)
+                if name in ("news_history", "sessions", "daily_news"):
+                    data["event_id"] = uuid.uuid4()
+                self.insert(conn, "app." + TABLES[name], data)
+                self.project(conn, name, record, metadata)
             return application_record(record)
 
     # 既存原本の不変性を確認し同期状態か明示編集の投影だけを更新する関数

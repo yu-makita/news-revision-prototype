@@ -26,6 +26,9 @@ def registration_in_progress():
 
 
 def require_owner(user_id, *, write=False):
+    if write:
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
     if not in_web_session() or _registration.get():
         return
     uid = actor()
@@ -74,7 +77,7 @@ def dialogue_partner_ids(viewer_id):
 @contextmanager
 def persona_access(owner_id):
     """Read a registered persona for dialogue; never grant permission to edit it."""
-    if in_web_session() and owner_id != actor():
+    if in_web_session() and owner_id != actor() and not (is_admin() and _admin_subject.get() == owner_id):
         viewer = actor()
         from database import user_exists
         if not viewer or not user_exists(owner_id):

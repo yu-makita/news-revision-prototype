@@ -56,6 +56,18 @@ def inject_custom_css():
         word-break: break-word;
     }
 
+    /* 選択済みタグ：共通の濃色文字指定で背景に埋もれないようにする */
+    [data-testid="stMultiSelect"] [data-tag],
+    [data-testid="stMultiSelect"] [data-baseweb="tag"] {
+        background-color: #4F46E5 !important;
+    }
+    [data-testid="stMultiSelect"] [data-tag],
+    [data-testid="stMultiSelect"] [data-tag] *,
+    [data-testid="stMultiSelect"] [data-baseweb="tag"],
+    [data-testid="stMultiSelect"] [data-baseweb="tag"] * {
+        color: #FFFFFF !important;
+    }
+
     /* 見出し文字 */
     h1, h2, h3, h4, h5, h6 {
         color: #1F2937 !important;

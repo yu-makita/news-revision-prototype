@@ -47,11 +47,9 @@ def validate_public_configuration():
         raise ValueError("公開用のRAG・後続処理設定を確認してください。")
     if setting("LLM_PROVIDER", "groq") not in ("groq", "gemini"):
         raise ValueError("公開環境ではGroqまたはGeminiを選択してください。")
-    if not setting("ADMIN_ACCESS_CODE", "") or len(setting("REGISTRATION_INVITE_CODE", "")) < 16:
-        raise ValueError("公開用の管理者コード・登録招待コードを設定してください。")
-    if setting("ADMIN_ACCESS_CODE") == setting("REGISTRATION_INVITE_CODE"):
-        raise ValueError("管理者用と参加者招待用には異なるコードを設定してください。")
-    for key in ("ADMIN_ACCESS_CODE", "REGISTRATION_INVITE_CODE", "GEMINI_API_KEY"):
+    if not setting("ADMIN_ACCESS_CODE", ""):
+        raise ValueError("公開用の管理者コードを設定してください。")
+    for key in ("ADMIN_ACCESS_CODE", "GEMINI_API_KEY"):
         if str(setting(key, "")).startswith("REPLACE_"):
             raise ValueError("公開用Secretsの例示値を置き換えてください。")
     from migration_tools.postgres import connection_settings, validate_connection_settings

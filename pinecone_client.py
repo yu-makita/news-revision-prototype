@@ -18,6 +18,8 @@ def rag_backend():
 
 # 最終バックアップ中は両保存先への書込を停止する関数
 def check_rag_writes():
+    from evaluation_context import assert_learning_allowed
+    assert_learning_allowed()
     from vector_embeddings import setting
     if setting("RAG_WRITES_FROZEN", "0") == "1":
         raise RuntimeError("検索記憶の移行中です。原本保存後に検索同期を再試行してください。")

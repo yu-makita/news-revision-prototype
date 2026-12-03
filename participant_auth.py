@@ -52,12 +52,6 @@ def authenticate(user_id, code):
         return valid
 
 
-def valid_invite(code):
-    from runtime_settings import setting
-    expected = setting("REGISTRATION_INVITE_CODE", "")
-    return len(expected) >= 16 and hmac.compare_digest(str(code).encode(), expected.encode())
-
-
 def authenticate_admin(code):
     from runtime_settings import setting
     expected = setting("ADMIN_ACCESS_CODE", "")
@@ -66,7 +60,7 @@ def authenticate_admin(code):
 
 def logout_admin():
     import streamlit as st
-    for key in ("_admin_authenticated", "_admin_user_id", "admin_console", "admin_login_mode", "admin_password", "_news_ui_mode"):
+    for key in ("_admin_authenticated", "_admin_user_id", "admin_console", "admin_login_mode", "admin_password", "_news_ui_mode", "admin_experiment"):
         st.session_state.pop(key, None)
     st.session_state.ui_mode = "ユーザー"
 
@@ -98,14 +92,23 @@ def render_admin_access():
     from access_control import actor, is_admin
     from runtime_settings import setting
     if is_admin():
-        if st.session_state.get("admin_console"):
+        if st.session_state.get("admin_console") or st.session_state.get("admin_experiment"):
             if st.sidebar.button("ニュース推薦の動作確認へ"):
                 st.session_state.admin_console = False
+                st.session_state.admin_experiment = False
                 st.session_state.ui_mode = st.session_state.get("_news_ui_mode", "ユーザー")
                 st.rerun()
         elif st.sidebar.button("研究データ管理"):
             st.session_state._news_ui_mode = st.session_state.get("ui_mode", "ユーザー")
             st.session_state.admin_console = True
+            st.session_state.admin_experiment = False
+            st.rerun()
+        if st.session_state.get("admin_experiment") and st.sidebar.button("研究データ管理", key="experiment_back_console"):
+            st.session_state.admin_experiment = False
+            st.session_state.admin_console = True
+            st.rerun()
+        if not st.session_state.get("admin_experiment") and st.sidebar.button("実験モード", key="open_experiment_mode"):
+            st.session_state.admin_experiment = True
             st.rerun()
         if st.sidebar.button("管理者ログアウト" if st.session_state.get("_admin_authenticated") else "管理者アクセスを終了"):
             logout_admin()

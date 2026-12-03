@@ -1,7 +1,6 @@
 """UI regression tests without network, database, or model calls."""
 import unittest
 from streamlit.testing.v1 import AppTest
-from participant_ui import slider_rating
 
 SCRIPT = '''
 import streamlit as st
@@ -25,11 +24,13 @@ class ParticipantUITests(unittest.TestCase):
         self.assertFalse(app.exception)
         return app
 
-    def test_scale_requires_intent(self):
-        self.assertIsNone(slider_rating("一部合っている"))
-        for value in ("違う", "一部合っている", "合っている"):
-            self.assertEqual(slider_rating(value, touched=True), value)
-        self.assertEqual(slider_rating("合っている", uncertain=True), "判断できない")
+    def test_four_radio_choices_require_explicit_selection(self):
+        app = self.app()
+        rating = app.radio(key="tendency_rating_n1_0")
+        self.assertEqual(rating.options, ["合っている", "一部合っている", "違う", "判断できない"])
+        self.assertIsNone(rating.value)
+        self.assertFalse(app.select_slider)
+        self.assertFalse(any(w.label in ("この評価を選ぶ", "判断できない") for w in app.checkbox))
 
     def test_default_hides_reason_and_editor(self):
         app = self.app()
@@ -38,11 +39,11 @@ class ParticipantUITests(unittest.TestCase):
         self.assertFalse(any(t.key == "review_user_opinion_n1" for t in app.text_area))
         self.assertIsNone(app.session_state["tendency_rating_n1_0"])
 
-    def test_middle_value_and_uncertain_are_distinct(self):
+    def test_partial_and_unable_to_judge_are_distinct_radio_choices(self):
         app = self.app()
-        app.checkbox(key="tendency_rating_n1_0_touched").check().run()
+        app.radio(key="tendency_rating_n1_0").set_value("一部合っている").run()
         self.assertEqual(app.session_state["tendency_rating_n1_0"], "一部合っている")
-        app.checkbox(key="tendency_rating_n1_0_uncertain").check().run()
+        app.radio(key="tendency_rating_n1_0").set_value("判断できない").run()
         self.assertEqual(app.session_state["tendency_rating_n1_0"], "判断できない")
 
     def test_mode_switch_preserves_inputs(self):
@@ -50,13 +51,13 @@ class ParticipantUITests(unittest.TestCase):
         app.radio(key="participant_edit_n1").set_value("修正する").run()
         app.text_area(key="review_user_opinion_n1").set_value("本人の修正").run()
         app.text_area(key="participant_reason_text_n1").set_value("本人の理由").run()
-        app.select_slider[0].set_value("合っている").run()
+        app.radio(key="tendency_rating_n1_0").set_value("合っている").run()
         app.radio(key="ui_mode").set_value("開発者").run()
         self.assertEqual(app.text_area(key="review_user_opinion_n1").value, "本人の修正")
         self.assertEqual(app.radio(key="tendency_rating_n1_0").value, "合っている")
         app.radio(key="tendency_rating_n1_0").set_value("違う").run()
         app.radio(key="ui_mode").set_value("ユーザー").run()
-        self.assertEqual(app.select_slider[0].value, "違う")
+        self.assertEqual(app.radio(key="tendency_rating_n1_0").value, "違う")
         self.assertEqual(app.text_area(key="participant_reason_text_n1").value, "本人の理由")
         self.assertFalse(app.exception)
 

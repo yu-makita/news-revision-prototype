@@ -52,6 +52,8 @@ class CorrectionJobs:
     @timed('deferred.enqueue')
     # ジョブの二重追加を一意制約で防止する関数
     def enqueue(self, user_id, kind, request_key, correction_id=None, revision_id=None):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         from access_control import require_owner
         require_owner(user_id, write=True)
         if kind not in ('rag_sync', 'common_extract') or not user_id or not request_key:

@@ -72,6 +72,8 @@ class PgVectorMemoryStore:
     @timed('pgvector.register')
     # 処理内容を変更せず所要時間を計測する関数
     def save(self, memory_id, user_id, memory_type, text, metadata=None, expected_version=None):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         fields = memory_metadata(memory_id, user_id, memory_type, text, metadata)
         fingerprint = content_hash(fields)
         with self.database.connection() as conn:
@@ -135,6 +137,8 @@ class PgVectorMemoryStore:
     @timed('pgvector.tombstone')
     # 処理内容を変更せず所要時間を計測する関数
     def delete(self, user_id, memory_id, expected_version=None):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         if not user_id or not memory_id:
             raise ValueError('ユーザーIDと記憶IDが必要です。')
         with self.database.transaction() as conn:

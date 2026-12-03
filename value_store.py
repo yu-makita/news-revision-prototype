@@ -218,6 +218,8 @@ class ValueStore:
     @timed('rag.sync', failed_key="failed")
     # 処理内容を変更せず所要時間を計測する関数
     def sync(self, user_id, save_fn=None):
+        from evaluation_context import assert_learning_allowed
+        assert_learning_allowed()
         if save_fn is None:
             from pinecone_client import save_memory
             save_fn = save_memory

@@ -56,9 +56,10 @@ def apply_speech_style(text, value=None, overrides="", *, current_overrides=""):
     return result.strip()
 
 
-def render_speech_style_cards(key, current="neutral"):
+def render_speech_style_cards(key, current="neutral", *, registration=False):
     import streamlit as st
-    st.subheader("あなたの普段の話し方に近いものを選んでください")
+    title = "あなたの普段の話し方に近いものを選んでください"
+    st.subheader(title + ("（必須）" if registration else ""), anchor=False if registration else None)
     st.session_state.setdefault(key, preset_id(current))
     def select(value):
         st.session_state[key] = value

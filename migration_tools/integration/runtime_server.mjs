@@ -29,7 +29,10 @@ function canonical(value) {
 async function main() {
   const relative = path.relative(path.join(root, 'local_backups'), directory);
   if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('path');
-  const jobsMode = process.argv[3] === 'jobs';
+  const recoveryMode = ['recovery', 'recovery_without_limit'].includes(process.argv[3]);
+  const legacyRecoveryLimit = process.argv[3] === 'recovery';
+  const experimentMode = process.argv[3] === 'experiment';
+  const jobsMode = process.argv[3] === 'jobs' || experimentMode;
   const vectorMode = process.argv[3] === 'vector' || jobsMode;
   if (vectorMode) {
     const { vector } = await import('@electric-sql/pglite-pgvector');
@@ -58,10 +61,15 @@ async function main() {
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/004_speech_style_profiles.sql'), 'utf8'));
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/005_participant_credentials.sql'), 'utf8'));
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/006_basic_profiles.sql'), 'utf8'));
+  if (experimentMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/007_experiment_evaluations.sql'), 'utf8'));
+  if (legacyRecoveryLimit) await db.exec(await fs.readFile(path.join(root, 'migration_tools/008_participant_id_recovery.sql'), 'utf8'));
   server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55437, inspect: false, debug: false, maxConnections: 4 });
   await server.start();
   step = 'python_runtime_tests';
-  const testModule = process.argv[3] === 'history' ? 'migration_tools.integration.history_tests'
+  const testModule = process.argv[3] === 'news_performance' ? 'migration_tools.integration.news_performance_tests'
+    : recoveryMode ? 'migration_tools.integration.recovery_tests'
+    : experimentMode ? 'migration_tools.integration.experiment_tests'
+    : process.argv[3] === 'history' ? 'migration_tools.integration.history_tests'
     : process.argv[3] === 'profile' ? 'migration_tools.integration.profile_tests'
     : process.argv[3] === 'access' ? 'migration_tools.integration.access_tests'
     : process.argv[3] === 'speech' ? 'migration_tools.integration.speech_tests'
@@ -89,6 +97,9 @@ async function main() {
     if (check.name === 'rls_enabled_all_tables') {
       check.expected_rows.push({ table_name: 'app.speech_style_profiles', enabled: true });
       check.expected_rows.push({ table_name: 'private.participant_credentials', enabled: true });
+    }
+    if (legacyRecoveryLimit && check.name === 'rls_enabled_all_tables') {
+      check.expected_rows.push({ table_name: 'private.participant_id_recovery_limit', enabled: true });
     }
     if (vectorMode && check.name === 'rls_enabled_all_tables') {
       for (const name of ['pinecone_imports','pinecone_archive','pgvector_memories','pgvector_versions','pgvector_heads','pgvector_backend']) {

@@ -2,7 +2,6 @@
 import streamlit as st
 
 REASON_CATEGORIES = ("特にない・わからない", "重視することが違う", "状況によって判断が変わる", "私の考えを誤解している", "その他")
-SCALE = ("違う", "一部合っている", "合っている")
 
 
 def is_user_mode():
@@ -132,34 +131,14 @@ def render_reason_input(news_id, disabled):
                  height=80, disabled=disabled, placeholder="必要なら、短く教えてください。")
 
 
-def slider_rating(value, touched=False, uncertain=False):
-    if uncertain:
-        return "判断できない"
-    return value if touched and value in SCALE else None
-
-
 def render_rating(key, disabled=False):
-    slider_key, touched_key = key + "_slider", key + "_touched"
-    previous = st.session_state.get(key)
-    # Rehydrate after the developer radio changed the canonical rating.
-    if st.session_state.get(key + "_last") != previous:
-        st.session_state[slider_key] = previous if previous in SCALE else SCALE[1]
-        st.session_state[touched_key] = previous in SCALE
-        st.session_state[key + "_uncertain"] = previous == "判断できない"
-    st.session_state.setdefault(slider_key, SCALE[1])
-
-    def changed():
-        st.session_state[touched_key] = True
-
-    uncertain = st.checkbox("判断できない", key=key + "_uncertain", disabled=disabled)
-    value = st.select_slider("この推測はあなたに当てはまりますか？", options=SCALE,
-                             key=slider_key, on_change=changed, disabled=disabled or uncertain)
-    # Explicit confirmation lets someone choose the initial middle value intentionally.
-    confirmed = st.checkbox("この評価を選ぶ", key=touched_key, disabled=disabled or uncertain)
-    rating = slider_rating(value, confirmed, uncertain)
-    st.session_state[key] = rating
-    st.session_state[key + "_last"] = rating
-    return rating
+    # Keep the existing canonical key/values shared with developer mode and
+    # persistence. No initial selection means an unanswered hypothesis stays None.
+    return st.radio(
+        "この推測はあなたに当てはまりますか？",
+        options=["合っている", "一部合っている", "違う", "判断できない"],
+        index=None, key=key, disabled=disabled, horizontal=True,
+    )
 
 
 def render_opinion_choices(options, key):

@@ -26,6 +26,7 @@ def generate_dialogue_turn(
     temperature: float = 0.4,
     history_limit: int = 6,
     speech_style_id: str | None = None,
+    evaluation_turn_instruction: str | None = None,
 ) -> dict:
     """
     発言者のペルソナ情報、話題、対話履歴、および本人の訂正履歴をもとに次の1発言を生成する。
@@ -184,6 +185,9 @@ def generate_dialogue_turn(
        話者ラベルや挨拶の前置きは不要です。
     """
 ).strip()
+
+    if evaluation_turn_instruction:
+        prompt += "\n【評価対話の今回の発言役割】\n" + evaluation_turn_instruction
 
     # 6. LLMの呼び出しと所要時間の計測（要件5）
     llm_start_time = time.perf_counter()

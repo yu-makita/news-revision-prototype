@@ -3,7 +3,7 @@ from runtime_settings import bootstrap_streamlit, validate_public_configuration
 bootstrap_streamlit()
 from participant_ui import render_mode_switch, is_user_mode, preserve_mode_inputs
 from pages.login_page import show_login_page
-from pages.register_page import show_register_page
+from pages.register_page import show_register_page, show_registration_complete_page
 from pages.home_page import show_home_page
 from pages.edit_profile_page import show_edit_profile_page
 from pages.avatar_page import show_avatar_page
@@ -33,8 +33,12 @@ if st.session_state.get("user_id") and actor() is None:
     st.session_state.clear()
 from participant_auth import render_admin_access
 preserve_mode_inputs()
+# Detach evaluation widgets before navigating to another screen/slot.
+for key in list(st.session_state):
+    if key.startswith("experiment_") and not isinstance(st.session_state[key], bool):
+        st.session_state[key] = st.session_state[key]
 render_admin_access()
-if not (is_admin() and st.session_state.get("admin_console")):
+if not (is_admin() and (st.session_state.get("admin_console") or st.session_state.get("admin_experiment"))):
     render_mode_switch()
 
 # ==========================================
@@ -88,7 +92,7 @@ if "app_mode" not in st.session_state:
 # ==========================================
 # アプリタイトル
 # ==========================================
-if not (is_admin() and st.session_state.get("admin_console")):
+if not (is_admin() and (st.session_state.get("admin_console") or st.session_state.get("admin_experiment"))):
     st.title("ニュース推薦・分身AI")
     st.write("ユーザー情報をもとに、興味を持ちそうなニュースを推薦します。")
 
@@ -99,12 +103,20 @@ if not (is_admin() and st.session_state.get("admin_console")):
 
 # 未ログイン
 from access_control import is_admin
-if is_admin() and st.session_state.get("admin_console"):
+if is_admin() and st.session_state.get("admin_experiment"):
+    from pages.experiment_page import show_experiment_page
+    show_experiment_page()
+elif is_admin() and st.session_state.get("admin_console"):
     from pages.admin_page import show_admin_page
     show_admin_page()
 elif st.session_state.get("admin_login_mode"):
     from participant_auth import show_admin_login_page
     show_admin_login_page()
+elif actor() and st.session_state.get("new_user_id") == actor():
+    show_registration_complete_page()
+elif actor() is None and st.session_state.get("participant_id_recovery_mode"):
+    from pages.participant_id_recovery_page import show_participant_id_recovery_page
+    show_participant_id_recovery_page()
 elif st.session_state.user_id is None:
 
     # 新規登録画面

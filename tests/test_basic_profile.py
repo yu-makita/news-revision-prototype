@@ -36,6 +36,21 @@ st.session_state["profile"] = show_user_registration_form()
         self.assertIn("big5", profile)
         self.assertEqual(profile["speech_style_id"], "neutral")
 
+    def test_registration_text_fields_disable_browser_autocomplete_with_distinct_keys(self):
+        app = AppTest.from_string('''
+from user_form import show_user_registration_form
+show_user_registration_form()
+''', default_timeout=30).run()
+        self.assertFalse(app.exception)
+        for key in ("basic_profile_new_display_name", "basic_profile_new_affiliation", "basic_profile_new_position"):
+            self.assertEqual(app.text_input(key=key).proto.autocomplete, "off")
+        next(s for s in app.selectbox if s.label == "職業（任意）").select("その他").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.text_input(key="registration_occupation_text").proto.autocomplete, "off")
+        keys = [w.key for w in app.text_input]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertNotIn("participant_login_id", keys)
+
     def test_registration_requires_display_name_before_saving(self):
         app = AppTest.from_string('''
 import streamlit as st
@@ -43,7 +58,7 @@ from unittest.mock import patch
 from pages.register_page import show_register_page
 def unexpected(*args, **kwargs):
     raise AssertionError("empty display name must not save")
-with patch("pages.register_page.register_user", side_effect=unexpected), patch("pages.register_page.valid_invite", return_value=True):
+with patch("pages.register_page.register_user", side_effect=unexpected):
     show_register_page()
 ''', default_timeout=30).run()
         next(b for b in app.button if b.label == "登録する").click().run()
@@ -102,11 +117,14 @@ class AdminEntryTests(unittest.TestCase):
             self.assertEqual(app.text_area(key="review_test_draft").value, "途中の意見")
             self.assertFalse(app.text_input)
 
-    def test_public_configuration_accepts_explicit_pilot_admin_code(self):
+    def test_public_configuration_accepts_pilot_admin_without_registration_code(self):
         from runtime_settings import validate_public_configuration
-        values = {"APP_ENV": "public", "ADMIN_ACCESS_CODE": "0000", "REGISTRATION_INVITE_CODE": "a-separate-invite-code",
+        values = {"APP_ENV": "public", "ADMIN_ACCESS_CODE": "0000",
                   "RAG_BACKEND": "pgvector", "VALUE_SCHEMA_V2_ENABLED": "1", "CORRECTION_DEFERRED_SYNC_ENABLED": "1", "LLM_PROVIDER": "groq"}
-        with patch("runtime_settings.setting", side_effect=lambda key, default=None: values.get(key, default)), \
+        def configuration(key, default=None):
+            self.assertNotEqual(key, "REGISTRATION_INVITE_CODE")
+            return values.get(key, default)
+        with patch("runtime_settings.setting", side_effect=configuration), \
              patch("migration_tools.postgres.connection_settings", return_value={"port": "5432"}), \
              patch("migration_tools.postgres.validate_connection_settings"):
             validate_public_configuration()

@@ -276,14 +276,6 @@ def show_home_page():
         st.success("登録情報を変更しました。")
         del st.session_state.profile_updated
 
-    if "new_user_id" in st.session_state:
-        new_user_id = st.session_state.new_user_id
-        st.success(
-            f"登録が完了しました。あなたの参加者IDは「{new_user_id}」です。"
-        )
-        st.info("次回利用時に必要になるため、この参加者IDを控えてください。")
-        del st.session_state.new_user_id
-
     # ==========================================
     # 上部ナビゲーション＆ユーザープロファイルバー
     # ==========================================
