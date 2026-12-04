@@ -55,17 +55,19 @@ st.session_state["result"] = result
             self.assertEqual(apply_speech_style(original), original)
             llm.assert_not_called()
 
-    def test_dialogue_semantic_prompt_does_not_depend_on_style(self):
+    def test_dialogue_combines_each_preset_with_content_in_one_call(self):
         import dialogue_generator as generator
-        prompts = []
         for style in PRESETS:
-            with patch.object(generator, "call_llm", return_value="安全なら導入を検討したい。") as llm, patch("speech_style.apply_speech_style", return_value="発言") as render:
-                generator.generate_dialogue_turn("P1", {"profile": {}, "style_instructions": ["断定を避ける"]},
-                                                 {"text": "技術導入"}, [], [], speech_style_id=style)
-            prompts.append(llm.call_args.kwargs["prompt"])
-            self.assertEqual(render.call_args.args[1], style)
-            self.assertIn("断定を避ける", render.call_args.args[2])
-        self.assertTrue(all(prompt == prompts[0] for prompt in prompts))
+            with patch.object(generator, "call_llm", return_value="安全なら導入を検討したい。") as llm, patch("speech_style.apply_speech_style") as render:
+                result = generator.generate_dialogue_turn("P1", {"profile": {}, "style_instructions": ["断定を避ける"]},
+                                                         {"text": "技術導入"}, [], [], speech_style_id=style)
+            llm.assert_called_once()
+            render.assert_not_called()
+            prompt = llm.call_args.kwargs["prompt"]
+            self.assertIn(PRESETS[style][1], prompt)
+            self.assertIn("断定を避ける", prompt)
+            self.assertEqual(llm.call_args.kwargs["thinking_level"], "low")
+            self.assertEqual(result["content"], "安全なら導入を検討したい。")
 
     def test_all_presets_supply_examples_and_expression_only_instructions(self):
         from speech_style import speech_style_prompt
@@ -90,10 +92,12 @@ st.session_state["result"] = result
         for uid, style, past, current in (("P1", "frank", "敬語にする", "タメ口に戻す"),
                                           ("P2", "dialect", "方言は控えめに", "")):
             corrections = [{"msg_id": "msg_1", "final_type": "style", "correction_text": current}] if current else []
-            with patch.object(generator, "call_llm", return_value="安全なら検討する。"), patch("llm.call_llm", return_value="調整済み") as adjust:
+            with patch.object(generator, "call_llm", return_value="安全なら検討する。") as generate, patch("llm.call_llm") as adjust:
                 generator.generate_dialogue_turn(uid, {"profile": {"speech_style_id": style}, "style_instructions": [past]},
                                                  {"text": "技術導入"}, [], corrections)
-                prompts.append(adjust.call_args.args[0])
+                generate.assert_called_once()
+                adjust.assert_not_called()
+                prompts.append(generate.call_args.kwargs["prompt"])
             self.assertIn(PRESETS[style][1], prompts[-1])
             self.assertIn(past, prompts[-1])
         self.assertIn("【本人の現在の対話中の話し方訂正】\nタメ口に戻す", prompts[0])

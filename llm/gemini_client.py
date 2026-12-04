@@ -25,6 +25,8 @@ def call_llm(
     temperature: float = 0.3,
     max_completion_tokens: int | None = None,
     json_schema: dict | None = None,
+    *,
+    thinking_level: str | None = None,
 ) -> str:
 
     api_key = os.getenv("GEMINI_API_KEY")
@@ -40,6 +42,11 @@ def call_llm(
     config_params = {
     "temperature": temperature,
     }
+
+    if thinking_level is not None and GEMINI_MODEL.removeprefix("models/") == "gemini-3.6-flash":
+        if thinking_level not in {"minimal", "low", "medium", "high"}:
+            raise ValueError("未対応のThinking設定です。")
+        config_params["thinking_config"] = types.ThinkingConfig(thinking_level=thinking_level)
 
     if max_completion_tokens is not None:
         config_params["max_output_tokens"] = max_completion_tokens
@@ -73,9 +80,18 @@ def call_llm(
         print(f"【Gemini】出力トークン：{usage.candidates_token_count}")
         print(f"【Gemini】合計トークン：{usage.total_token_count}")
 
+    candidates = response.candidates
+    if not candidates:
+        raise RuntimeError("Geminiから有効な応答が返されませんでした。")
+    reason = candidates[0].finish_reason
+    reason = getattr(reason, "value", reason)
+    if reason == "MAX_TOKENS":
+        raise RuntimeError("Geminiの応答が出力上限で中断されました。再試行してください。")
+    if reason != "STOP":
+        raise RuntimeError("Geminiの応答が正常に完了しませんでした。")
     content = response.text
 
-    if not content:
+    if not isinstance(content, str) or not content.strip():
         raise RuntimeError(
             "Geminiから空の応答が返されました。"
         )

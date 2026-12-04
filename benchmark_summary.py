@@ -32,6 +32,7 @@ JSON以外は出力しないでください。
         prompt,
         json_mode=True,
         max_completion_tokens=600,
+        thinking_level="minimal",
     )
     return json.loads(response)
 
@@ -71,6 +72,7 @@ def summarize_batch(news_list):
         prompt,
         json_mode=True,
         max_completion_tokens=3500,
+        thinking_level="minimal",
     )
     return json.loads(response)["articles"]
 

@@ -93,6 +93,7 @@ numberには、入力記事の1から{len(news_list)}までの番号を指定し
         prompt,
         json_mode=True,
         temperature=0.2,
+        thinking_level="minimal",
     )
 
     data = json.loads(response)

@@ -75,6 +75,7 @@ def generate_article_summary(
         json_mode=False,
         temperature=0.2,
         max_completion_tokens=900,
+        thinking_level="minimal",
     )
 
     if not summary:
@@ -146,14 +147,14 @@ JSONのみ出力する。形式：
 }
 """
     try:
-        response = call_llm(context + "\n" + specification, json_mode=True, temperature=0.7)
+        response = call_llm(context + "\n" + specification, json_mode=True, temperature=0.7, thinking_level="low")
         return validate_generated(json.loads(response), check_question=True)
     except (ValueError, TypeError, KeyError):
         # Never turn malformed/unordered output into an axis by assigning numbers.
         fallback_prompt = (context + "\n" + specification +
             "\n今回は必ずis_fallback=trueとして独立した10件を生成し直す。軸・段階順序を主張しない。")
         try:
-            result = json.loads(call_llm(fallback_prompt, json_mode=True, temperature=0.5))
+            result = json.loads(call_llm(fallback_prompt, json_mode=True, temperature=0.5, thinking_level="low"))
             result = validate_generated(result, check_question=True)
             if result["is_fallback"] is not True:
                 raise ValueError("独立した意見形式ではありません。")
@@ -323,6 +324,7 @@ predicted_opinion_idは1〜10の整数とする。
         prompt,
         json_mode=True,
         temperature=0.3,
+        thinking_level="low",
     )
 
     try:

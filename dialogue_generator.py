@@ -91,8 +91,15 @@ def generate_dialogue_turn(
     )
 
     # 3. 対話中に本人が行った全訂正（要件3：古いという理由で除外せずすべて渡す）
+    message_owners = {m["msg_id"]: m.get("speaker_id") for m in messages
+                      if m.get("msg_id") and m.get("speaker_id")}
+    own_corrections = latest_session_corrections([
+        c for c in session_corrections
+        if all(c.get(field) in (None, "", speaker_user_id) for field in ("speaker_id", "user_id"))
+        and message_owners.get(c.get("msg_id"), speaker_user_id) == speaker_user_id
+    ])
     correction_lines = []
-    for i, c in enumerate(latest_session_corrections(session_corrections), start=1):
+    for i, c in enumerate(own_corrections, start=1):
         kind = input_kind(c)
         label = "修正指示（本人の発言文として挿入しない）" if kind == "instruction" else "本人が訂正した発言全文"
         correction_lines.append(f"[訂正{i} / 種類:{correction_type(c)}] {label}: {c.get('correction_text', '')}")
@@ -186,6 +193,21 @@ def generate_dialogue_turn(
     """
 ).strip()
 
+    # Include this speaker's expression settings in the same generation request.
+    # News/review rendering can continue using the separate conversion function.
+    from speech_style import speech_style_prompt
+    current_style_overrides = "\n".join(
+        c.get("correction_text", "") for c in own_corrections if correction_type(c) == "style")
+    style = speech_style_id if speech_style_id is not None else profile.get("speech_style_id")
+    prompt += (
+        "\n【発言内容と話し方の同時生成】\n"
+        "本人の訂正・記憶・価値観と会話の流れから発言内容を決め、最初から次の口調で表現する。"
+        "下書きや変換の説明は出力しない。以下の保持対象は根拠となる本人の主張・事実・条件を指す。"
+        "話し方を理由に立場、判断理由、否定・肯定、留保条件、確信の程度や情報量を変えない。"
+        "本人が提供していない経験・専門知識を作らず、根拠がなければ断定を避ける。\n"
+        + speech_style_prompt(style, style_memory_text, current_overrides=current_style_overrides)
+    )
+
     if evaluation_turn_instruction:
         prompt += "\n【評価対話の今回の発言役割】\n" + evaluation_turn_instruction
 
@@ -196,7 +218,10 @@ def generate_dialogue_turn(
         json_mode=False,
         temperature=temperature,
         max_completion_tokens=max_output_tokens,
+        thinking_level="low",
     )
+    if not isinstance(raw_response, str) or not raw_response.strip():
+        raise RuntimeError("対話の発言が空です。もう一度お試しください。")
     print(f"[LLM出力] 上限={max_output_tokens}, 文字数={len(raw_response)}")
     llm_elapsed = time.perf_counter() - llm_start_time
 
@@ -205,13 +230,8 @@ def generate_dialogue_turn(
     if content.startswith(f"{speaker_user_id}:") or content.startswith(f"{speaker_user_id}："):
         content = content.split(":", 1)[-1].strip()
 
-    from speech_style import apply_speech_style
-    current_style_overrides = "\n".join(
-        c.get("correction_text", "") for c in latest_session_corrections(session_corrections)
-        if correction_type(c) == "style")
-    content = apply_speech_style(
-        content, speech_style_id if speech_style_id is not None else profile.get("speech_style_id"),
-        style_memory_text, current_overrides=current_style_overrides)
+    if not content:
+        raise RuntimeError("対話の発言が空です。もう一度お試しください。")
 
     total_elapsed = time.perf_counter() - total_start_time
 
@@ -398,6 +418,7 @@ def analyze_dialogue_corrections(
         json_schema=analysis_schema,
         temperature=0.2,
         max_completion_tokens=2500,
+        thinking_level="medium",
     )
     
     # JSONを解析し、results配列を取得する

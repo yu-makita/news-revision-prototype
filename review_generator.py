@@ -50,6 +50,7 @@ def generate_review(
             opinion_prompt,
             json_mode=False,
             temperature=0.2,
+            thinking_level="minimal",
         ).strip()
 
         if not user_opinion:
@@ -106,6 +107,7 @@ def generate_review(
         analysis_prompt,
         json_mode=True,
         temperature=0.3,
+        thinking_level="medium",
     )
 
     try:

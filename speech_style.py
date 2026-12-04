@@ -50,7 +50,7 @@ def apply_speech_style(text, value=None, overrides="", *, current_overrides=""):
     prompt = ("次の文章の意味と情報量を変えず、話し方だけを整えてください。\n"
               + speech_style_prompt(value, overrides, current_overrides=current_overrides) + "\n【元の文章】\n" + text
               + "\n調整後の文章だけを返す。見出しや前置きは不要。")
-    result = call_llm(prompt, json_mode=False, temperature=0.1, max_completion_tokens=1200)
+    result = call_llm(prompt, json_mode=False, temperature=0.1, max_completion_tokens=1200, thinking_level="minimal")
     if not isinstance(result, str) or not result.strip():
         raise RuntimeError("話し方の調整に失敗しました。もう一度お試しください。")
     return result.strip()

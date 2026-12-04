@@ -142,7 +142,7 @@ def generate_common_candidates(user_id, store=None, llm_fn=None):
         "状況で判断が違うものを統合せず、適用範囲をvalue_textに明記してください。"
         "共通性がなければ空配列。全て本人未確認の候補です。既存候補の言い換えは作らないこと。\n"
         + json.dumps({"evidence": evidence, "existing_candidates": [r["ai_value_text"] for r in existing]}, ensure_ascii=False))
-    result = json.loads(llm_fn(prompt=prompt, json_schema=schema, temperature=0.2, max_completion_tokens=2500))
+    result = json.loads(llm_fn(prompt=prompt, json_schema=schema, temperature=0.2, max_completion_tokens=2500, thinking_level="medium"))
     if not isinstance(result, dict) or set(result) != {"candidates"} or not isinstance(result["candidates"], list) or len(result["candidates"]) > 3:
         raise ValueError("共通価値観の出力形式が不正です。")
     candidates = []

@@ -367,6 +367,7 @@ def _request_recommendation(
             prompt,
             json_mode=True,
             temperature=0.3,
+            thinking_level="low",
         )
     except RecommendationError:
         raise
@@ -438,6 +439,7 @@ def summarize_article(news: dict) -> str:
             prompt,
             json_mode=False,
             temperature=0.2,
+            thinking_level="minimal",
         )
     except RecommendationError:
         raise

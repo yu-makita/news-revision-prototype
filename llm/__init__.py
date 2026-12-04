@@ -26,7 +26,10 @@ else:
     )
 
 
-def call_llm(*args, **kwargs):
+def call_llm(*args, thinking_level=None, **kwargs):
+    # Per-request Gemini option. Other providers retain their existing arguments.
+    if thinking_level is not None and LLM_PROVIDER == "gemini":
+        kwargs["thinking_level"] = thinking_level
     try:
         return _provider_call(*args, **kwargs)
     except Exception:

@@ -120,7 +120,7 @@ st.session_state["admin_after"] = is_admin()
         from llm import gemini_client
         from types import SimpleNamespace
         client = Mock()
-        client.models.generate_content.return_value = SimpleNamespace(text='{"results":[]}', usage_metadata=None)
+        client.models.generate_content.return_value = SimpleNamespace(text='{"results":[]}', usage_metadata=None, candidates=[SimpleNamespace(finish_reason="STOP")])
         with patch.dict(os.environ, {"GEMINI_API_KEY": "fixture"}), patch.object(gemini_client.genai, "Client", return_value=client):
             result = gemini_client.call_llm("analysis", json_schema={"type": "object", "properties": {"results": {"type": "array", "items": {"type": "string"}}}})
         self.assertEqual(result, '{"results":[]}')
