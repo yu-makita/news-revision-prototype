@@ -1,4 +1,5 @@
 
+import json
 import os
 import time
 from performance_metrics import Span, timed
@@ -82,16 +83,21 @@ def call_llm(
 
     candidates = response.candidates
     if not candidates:
+        print(json.dumps({"event": "gemini_response_failure", "reason": "NO_CANDIDATES"}))
         raise RuntimeError("Geminiから有効な応答が返されませんでした。")
     reason = candidates[0].finish_reason
     reason = getattr(reason, "value", reason)
     if reason == "MAX_TOKENS":
+        print(json.dumps({"event": "gemini_response_failure", "reason": "MAX_TOKENS"}))
         raise RuntimeError("Geminiの応答が出力上限で中断されました。再試行してください。")
     if reason != "STOP":
+        safe_reason = reason if reason in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "OTHER", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "IMAGE_SAFETY"} else "UNKNOWN"
+        print(json.dumps({"event": "gemini_response_failure", "reason": safe_reason}))
         raise RuntimeError("Geminiの応答が正常に完了しませんでした。")
     content = response.text
 
     if not isinstance(content, str) or not content.strip():
+        print(json.dumps({"event": "gemini_response_failure", "reason": "EMPTY_TEXT"}))
         raise RuntimeError(
             "Geminiから空の応答が返されました。"
         )

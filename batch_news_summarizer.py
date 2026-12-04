@@ -1,8 +1,15 @@
 import json
 import re
 
-from llm import call_llm
+from llm import LLM_PROVIDER, call_llm
 from news_fetcher import fetch_article_text_for_news
+
+
+def _summary_failure(code, expected, received=None):
+    # Only fixed diagnostic codes and counts: never log prompts or model output.
+    print(json.dumps({"event": "news_summary_failure", "stage": code,
+                      "expected_count": expected, "received_count": received}))
+    return ValueError(f"AI要約の検証に失敗しました: {code}")
 
 
 # 記事本文から不要な写真キャプションや記号を除去する最小限の前処理
@@ -89,46 +96,67 @@ numberには、入力記事の1から{len(news_list)}までの番号を指定し
 全{len(news_list)}記事について、重複なく回答してください。
 """
 
-    response = call_llm(
-        prompt,
-        json_mode=True,
-        temperature=0.2,
-        thinking_level="minimal",
-    )
+    schema = {
+        "type": "object",
+        "properties": {"articles": {
+            "type": "array", "minItems": len(news_list), "maxItems": len(news_list),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "number": {"type": "integer", "minimum": 1, "maximum": len(news_list)},
+                    "summary": {"type": "string"},
+                    "main_issue": {"type": "string"},
+                },
+                "required": ["number", "summary", "main_issue"],
+            },
+        }},
+        "required": ["articles"],
+    }
+    try:
+        response = call_llm(
+            prompt,
+            json_mode=True,
+            temperature=0.2,
+            thinking_level="minimal",
+            **({"json_schema": schema} if LLM_PROVIDER == "gemini" else {}),
+        )
+    except Exception:
+        _summary_failure("llm_response", len(news_list))
+        raise
 
-    data = json.loads(response)
+    try:
+        data = json.loads(response)
+    except (ValueError, TypeError):
+        raise _summary_failure("json_parse", len(news_list)) from None
+    if not isinstance(data, dict):
+        raise _summary_failure("root_object", len(news_list))
     results = data.get("articles")
 
     if not isinstance(results, list):
-        raise ValueError("要約結果がリストではありません")
+        raise _summary_failure("articles_list", len(news_list))
 
     result_map = {}
 
     for item in results:
         if not isinstance(item, dict):
-            raise ValueError("要約結果に不正なデータがあります")
+            raise _summary_failure("article_object", len(news_list), len(results))
 
         number = item.get("number")
         summary = item.get("summary")
 
-        if (
-            type(number) is not int
-            or not 1 <= number <= len(news_list)
-            or number in result_map
-            or not isinstance(summary, str)
-            or not summary.strip()
-        ):
-            raise ValueError(
-                f"要約結果の番号または本文が不正です: {number}"
-            )
+        if type(number) is not int:
+            raise _summary_failure("number_type", len(news_list), len(results))
+        if not 1 <= number <= len(news_list):
+            raise _summary_failure("number_range", len(news_list), len(results))
+        if number in result_map:
+            raise _summary_failure("number_duplicate", len(news_list), len(results))
+        if not isinstance(summary, str) or not summary.strip():
+            raise _summary_failure("summary_empty_or_type", len(news_list), len(results))
 
         result_map[number] = item
 
     if len(result_map) != len(news_list):
-        raise ValueError(
-            f"一部の記事の要約が不足しています。"
-            f"期待件数: {len(news_list)}、取得件数: {len(result_map)}"
-        )
+        raise _summary_failure("article_count", len(news_list), len(result_map))
 
     # 番号を使って元の記事にAI要約を対応付ける
     for number, news in enumerate(news_list, start=1):
