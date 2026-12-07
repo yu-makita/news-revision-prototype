@@ -12,6 +12,15 @@ def save_news_correction(*, user_id, session_id, news, opinion_candidates, predi
     from correction_jobs import deferred_enabled
     if not deferred_enabled():
         raise ValueError('非同期保存経路はまだ有効化されていません。')
+    return save_news_records(user_id=user_id, session_id=session_id, news=news,
+        opinion_candidates=opinion_candidates, prediction=prediction, response=response,
+        review=review, final_opinion=final_opinion, final_reason=final_reason,
+        feedback_items=feedback_items, user_added=user_added)
+
+
+# 通常と実験のニュース訂正原本と価値観学習を同じ仕様で保存する関数
+def save_news_records(*, user_id, session_id, news, opinion_candidates, prediction,
+                      response, review, final_opinion, final_reason, feedback_items, user_added=''):
     from database import save_correction, save_value_feedback
     from value_feedback import validate_value_feedback
     from value_learning import persist_news_learning

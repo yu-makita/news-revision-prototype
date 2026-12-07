@@ -112,7 +112,8 @@ st.session_state["result"] = result
                 result = generator.generate_review({"title": "記事"}, "none", "", "本人の自由記述",
                     {"predicted_opinion_id": "1", "predicted_opinion_text": "予測"}, speech_style_id=style)
             prompts.append(llm.call_args.args[0])
-            self.assertEqual(render.call_args.args, ("本人の自由記述", style))
+            render.assert_not_called()
+            self.assertEqual(result["user_opinion"], "本人の自由記述")
             self.assertEqual(result["difference_reason"], "分析")
         self.assertTrue(all(prompt == prompts[0] for prompt in prompts))
 

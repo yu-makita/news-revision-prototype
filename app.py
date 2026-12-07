@@ -128,6 +128,11 @@ elif st.session_state.user_id is None:
         show_login_page()
 
 
+# 本人の実験評価は通常の価値観確認UIより前に独立して表示する。
+elif actor() and st.session_state.get("app_mode") == "experiment":
+    from pages.experiment_page import show_experiment_page
+    show_experiment_page()
+
 # ログイン済み
 else:
     if st.sidebar.button("プロフィール設定", key="open_profile_settings"):

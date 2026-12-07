@@ -133,8 +133,13 @@ class CorrectionJobs:
                 available_at=now()+LEAST(300,5*power(2,attempts)) * interval '1 second',
                 completed_at=CASE WHEN %s THEN now() ELSE NULL END,
                 last_error_code=CASE WHEN %s THEN NULL ELSE 'processing_failed' END,
-                lease_token=NULL,lease_until=NULL WHERE job_id=%s AND lease_token=%s AND status='running' RETURNING job_id''',
+                lease_token=NULL,lease_until=NULL WHERE job_id=%s AND lease_token=%s AND status='running' RETURNING job_id,correction_id''',
                 (success, MAX_ATTEMPTS, success, success, job['job_id'], job['token'])).fetchone()
+            # 実験ニュース取り込みの初回同期完了日時をジョブ完了と同時に固定する。
+            if success and row and str(row[1] or '').startswith('experiment-evaluation:'):
+                conn.execute('''UPDATE experiment.evaluation_imports i SET synced_at=COALESCE(i.synced_at,j.completed_at)
+                    FROM private.correction_jobs j WHERE i.job_id=j.job_id AND j.job_id=%s
+                    AND i.user_id=j.user_id AND j.status='succeeded' ''',(job['job_id'],))
             conn.execute('''UPDATE private.correction_job_leases SET lease_token=NULL,lease_until=NULL
                 WHERE user_id=%s AND lease_token=%s''', (job['user_id'], job['token']))
             return bool(row)

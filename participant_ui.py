@@ -1,9 +1,10 @@
 """Participant-facing components; persistence continues through the existing routes."""
 import streamlit as st
 
-REASON_CATEGORIES = ("特にない・わからない", "重視することが違う", "状況によって判断が変わる", "私の考えを誤解している", "その他")
+from news_feedback import REASON_CATEGORIES
 
 
+# is_user_modeの処理を実行する関数
 def is_user_mode():
     from access_control import is_admin, in_web_session
     if in_web_session() and not is_admin():
@@ -11,6 +12,7 @@ def is_user_mode():
     return st.session_state.get("ui_mode", "ユーザー") == "ユーザー"
 
 
+# preserve_mode_inputsの処理を実行する関数
 def preserve_mode_inputs():
     # Detach widget state from widget lifetime, including hidden management inputs.
     for key in list(st.session_state):
@@ -18,6 +20,7 @@ def preserve_mode_inputs():
             st.session_state[key] = st.session_state[key]
 
 
+# render_mode_switchの処理を実行する関数
 def render_mode_switch():
     preserve_mode_inputs()
     from access_control import is_admin
@@ -35,10 +38,12 @@ def render_mode_switch():
     </style>""", unsafe_allow_html=True)
 
 
-def render_news_list(news_items, recommended, select):
+# render_news_listの処理を実行する関数
+def render_news_list(news_items, recommended, select, key_prefix=""):
     st.subheader("気になるニュースを選んでください")
     recommended_id = (recommended or {}).get("news_id")
-    preview_key = "participant_news_preview"
+    preview_key = key_prefix + "participant_news_preview"
+    # previewの処理を実行する関数
     def preview(news_id):
         st.session_state[preview_key] = news_id
 
@@ -82,7 +87,7 @@ def render_news_list(news_items, recommended, select):
                 label = ("✓ " if selected else "") + ("✨ AIのおすすめ · " if is_recommended else "") + category
                 with columns[index - start], st.container(key="participant_ai_recommendation" if is_recommended else f"participant_news_card_{index}"):
                     st.button(label + "\n\n" + str(news.get("title", "タイトルなし")),
-                              key=f"participant_news_{news['news_id']}_{index}",
+                              key=f"{key_prefix}participant_news_{news['news_id']}_{index}",
                               type="primary" if selected else "secondary", use_container_width=True,
                               on_click=preview, args=(news["news_id"],))
     news = next((n for n in news_items if n["news_id"] == st.session_state.get(preview_key)), None)
@@ -98,12 +103,13 @@ def render_news_list(news_items, recommended, select):
             else:
                 st.write("**" + title + "**")
             st.write(news.get("ai_summary") or news.get("summary") or "概要がありません。")
-            if st.button("この記事で進む", key="participant_news_confirm", type="primary", use_container_width=True):
+            if st.button("この記事で進む", key=key_prefix+"participant_news_confirm", type="primary", use_container_width=True):
                 select(news["news_id"], news_items, recommended)
-    if st.button("読みたいニュースがない", use_container_width=True):
+    if st.button("読みたいニュースがない", use_container_width=True, **({"key":key_prefix+"none"} if key_prefix else {})):
         select("__NONE__", news_items, recommended)
 
 
+# render_opinion_editorの処理を実行する関数
 def render_opinion_editor(news_id, original, disabled):
     key = f"review_user_opinion_{news_id}"
     st.session_state.setdefault(key, original)
@@ -115,6 +121,7 @@ def render_opinion_editor(news_id, original, disabled):
             st.text_area("あなたの意見を修正", key=key, disabled=disabled)
 
 
+# render_compact_textの処理を実行する関数
 def render_compact_text(text, limit=100):
     """Keep the complete hypothesis available without filling the initial view."""
     text = str(text)
@@ -124,13 +131,15 @@ def render_compact_text(text, limit=100):
             st.write(text)
 
 
+# render_reason_inputの処理を実行する関数
 def render_reason_input(news_id, disabled):
-    st.radio("AIがあなたを誤解した点はありますか？（任意）", REASON_CATEGORIES,
+    st.radio("AIの予測とあなたの意見が違った理由は？", REASON_CATEGORIES,
              index=None, key=f"participant_reason_category_{news_id}", disabled=disabled)
     st.text_area("補足（任意）", key=f"participant_reason_text_{news_id}",
                  height=80, disabled=disabled, placeholder="必要なら、短く教えてください。")
 
 
+# render_ratingの処理を実行する関数
 def render_rating(key, disabled=False):
     # Keep the existing canonical key/values shared with developer mode and
     # persistence. No initial selection means an unanswered hypothesis stays None.
@@ -141,6 +150,7 @@ def render_rating(key, disabled=False):
     )
 
 
+# render_opinion_choicesの処理を実行する関数
 def render_opinion_choices(options, key):
     st.caption("気になる意見を開いて全文を読み、1つ選んでください。")
     for option, text in options.items():
@@ -159,6 +169,7 @@ def render_opinion_choices(options, key):
     return selected
 
 
+# render_opinion_selectorの処理を実行する関数
 def render_opinion_selector(candidates, key, developer=False):
     """One canonical selection, distinct from slider browsing and AI prediction."""
     from opinion_structure import opinion_options, uses_axis
@@ -173,6 +184,7 @@ def render_opinion_selector(candidates, key, developer=False):
         else:
             st.caption("独立した10意見（旧形式・フォールバック）")
 
+        # labelの処理を実行する関数
         def label(option):
             if option == "none":
                 return "該当する意見がない"
@@ -187,6 +199,7 @@ def render_opinion_selector(candidates, key, developer=False):
         # state written by user-mode buttons. index=None never confirms a draft.
         radio_key = key + "_developer_radio"
         st.session_state[radio_key] = st.session_state.get(key)
+        # changedの処理を実行する関数
         def changed():
             st.session_state[key] = st.session_state[radio_key]
         st.radio("自分の考えに最も近い意見", list(options) + ["none"], index=None,
@@ -199,6 +212,7 @@ def render_opinion_selector(candidates, key, developer=False):
         selected = render_opinion_choices(options | {"none": "該当する意見がない"}, key)
         return selected
 
+    # chooseの処理を実行する関数
     def choose(option):
         st.session_state[key] = option
 
@@ -217,7 +231,7 @@ def render_opinion_selector(candidates, key, developer=False):
         for number, item in enumerate(candidates["alternative_perspectives"], 8):
             option = str(number)
             selected = st.session_state.get(key) == option
-            st.button(("✓ " if selected else "") + item["perspective"] + "\n\n" + options[option],
+            st.button(("✓ " if selected else "") + f"意見{option} · " + item["perspective"] + "\n\n" + options[option],
                       key=f"participant_{key}_{option}", on_click=choose, args=(option,),
                       type="primary" if selected else "secondary", use_container_width=True)
     st.button("該当する意見がない", key=f"participant_{key}_none", on_click=choose, args=("none",))
@@ -227,7 +241,7 @@ def render_opinion_selector(candidates, key, developer=False):
         if selected == "none":
             st.success("✓ 該当する意見がない")
         elif int(selected) > 7:
-            st.success(f"✓ 別視点の意見 {selected} を選択中")
+            st.success(f"✓ 別視点の意見{selected} を選択中")
         else:
             st.success(f"✓ 意見 {selected} を選択中" + ("（位置を変えただけでは選択は変わりません）" if selected != str(position) else ""))
     return selected

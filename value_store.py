@@ -226,6 +226,8 @@ class ValueStore:
         report = {"synced": 0, "skipped": 0, "failed": 0, "errors": []}
         from correction_types import effective_corrections, is_current_record, correction_type
         current = effective_corrections(self, user_id)
+        from news_feedback import feedback_by_correction, with_feedback
+        feedbacks = feedback_by_correction(self,user_id)
         for name in ("correction_evidence", "correction_revisions", "individual_values"):
             for row in self.rows(name, user_id):
                 if row.get("pinecone_sync_status") not in ("pending", "failed"):
@@ -237,8 +239,11 @@ class ValueStore:
                     report["skipped"] += 1
                     continue
                 try:
-                    projection = row if name == "individual_values" else dict(root)
-                    metadata = {k: v for k, v in projection.items() if k not in ("pinecone_sync_status", "sync_error", "pinecone_record_id")}
+                    projection = row if name == "individual_values" else with_feedback(root,feedbacks)
+                    metadata = {k: v for k, v in projection.items() if k not in ("pinecone_sync_status", "sync_error", "pinecone_record_id", "participant_feedback")}
+                    if projection.get("participant_feedback"):
+                        metadata["participant_feedback_category"] = projection["participant_feedback"]["category"] or ""
+                        metadata["participant_feedback_text"] = projection["participant_feedback"]["text"]
                     # Pineconeはネスト構造を受け付けないため、根拠IDは文字列配列で渡す。
                     memory_type = ("dialogue_correction" if row.get("source_type") == "dialogue" else "correction") if name != "individual_values" else "individual_value"
                     if name != "individual_values":

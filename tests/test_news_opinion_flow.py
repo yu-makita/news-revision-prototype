@@ -160,11 +160,12 @@ class NewsOpinionFlowTests(unittest.TestCase):
         st.radio.side_effect = radio
         st.text_area.side_effect = text_area
         review = {"user_opinion": raw or "本人が選んだ意見", "difference_reason": "予測との違い"}
-        with patch.object(page, "get_speech_style", return_value={"preset_id": "neutral"}), patch.object(page, "render_opinion_selector", return_value=selected), patch.object(page, "is_user_mode", return_value=False), patch.object(page, "st", st), patch.object(page, "inject_custom_css"), patch.object(page, "render_common_header"), patch.object(page, "preserve_feedback_inputs"), patch.object(page, "generate_review", return_value=review) as generate, patch.object(page, "save_correction", return_value="ui-news"), patch.object(page, "save_value_feedback") as history, patch.object(page, "schema_enabled", return_value=True), patch("value_learning.ValueStore", return_value=self.store):
+        with patch("experiment_usage.record_completed_usage"), patch.object(page, "get_speech_style", return_value={"preset_id": "neutral"}), patch.object(page, "render_opinion_selector", return_value=selected), patch.object(page, "is_user_mode", return_value=False), patch.object(page, "st", st), patch.object(page, "inject_custom_css"), patch.object(page, "render_common_header"), patch.object(page, "preserve_feedback_inputs"), patch.object(page, "generate_review", return_value=review) as generate, patch.object(page, "save_correction", return_value="ui-news"), patch.object(page, "save_value_feedback") as history, patch.object(page, "schema_enabled", return_value=True), patch("value_learning.ValueStore", return_value=self.store):
             page.show_avatar_page()
             generate.assert_called_once()
             self.assertEqual(generate.call_args.kwargs["selected_opinion_id"], selected)
             self.assertEqual(generate.call_args.kwargs["correction_text"], raw)
+            self.assertEqual(generate.call_args.kwargs["opinion_candidates"], st.session_state.opinion_candidates)
             self.assertEqual(generate.call_args.kwargs["selected_opinion_id"], selected)
             self.assertFalse(st.text_area.call_args.kwargs.get("disabled", False))
             self.assertNotIn("final_type", st.session_state.pending_opinion_response)

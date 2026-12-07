@@ -5,7 +5,7 @@ from access_control import require_admin
 from research_data import JST
 
 KINDS = ('参加者登録', 'ニュース提示', 'ニュース選択', '意見回答・訂正', '対話訂正',
-         'その他の訂正', '訂正の変更履歴', '価値観フィードバック', '追加価値観の登録', '価値観推定・評価', '共通価値観フィードバック')
+         'その他の訂正', '訂正の変更履歴', '価値観フィードバック', '追加価値観の登録', '価値観推定・評価', '共通価値観フィードバック', '実験評価データ取り込み')
 
 
 class HistoryQuery:
@@ -56,7 +56,7 @@ class HistoryQuery:
         if 'app.news_opinion_records' in catalog:
             evidence_condition = 'NOT EXISTS (SELECT 1 FROM app.news_opinion_records n WHERE n.user_id=r.user_id AND n.correction_id=r.correction_id)'
         add('app.correction_evidence', 'correction', 'r.correction_id',
-            "CASE r.source_type WHEN 'dialogue' THEN '対話訂正' WHEN 'news' THEN '意見回答・訂正' ELSE 'その他の訂正' END",
+            "CASE WHEN r.correction_id LIKE 'experiment-evaluation:%%' THEN '実験評価データ取り込み' WHEN r.source_type='dialogue' THEN '対話訂正' WHEN r.source_type='news' THEN '意見回答・訂正' ELSE 'その他の訂正' END",
             "COALESCE(NULLIF(r.context_title,''),r.context_text)", 'r.original_ai_text', 'r.user_corrected_text',
             'r.user_reason', 'r.correction_id', evidence_condition)
         revision_topic = "''"

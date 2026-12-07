@@ -104,8 +104,10 @@ def searchable_text(record, kind):
             f"【状況】{record.get('context_title', '')}\n{record.get('context_text', '')}\n"
                 f"【本人確認済み個別価値観】{record['value_text']}\n"
                 f"【条件】{record.get('condition_text') or '未特定（他の状況へ自動適用しない）'}")
+    from news_feedback import feedback_text
     return (f"【状況】{record.get('context_title', '')}\n{record.get('context_text', '')}\n"
             f"【本人の選択】{record.get('selected_opinion_text', '')}\n"
             f"【本人の訂正原文】{record.get('user_corrected_text', '')}\n"
             f"【本人が確認した最終意見】{record.get('user_final_opinion', '')}\n"
-            f"【本人の理由】{record.get('user_reason', '')}")
+            f"【本人の理由】{record.get('user_reason', '')}"
+            + feedback_text(record.get("participant_feedback")))

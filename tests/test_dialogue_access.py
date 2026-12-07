@@ -53,7 +53,7 @@ def save(**kwargs):
     st.session_state["captured_dialogue_save"] = copy.deepcopy(kwargs)
     return True
 
-with patch.object(database, "get_spreadsheet", return_value=backend), \
+with patch("experiment_usage.record_completed_usage"), patch.object(database, "get_spreadsheet", return_value=backend), \
      patch.object(backend, "connection", side_effect=connection), \
      patch.object(interface, "get_user", side_effect=profile), \
      patch.object(interface, "fetch_value_rag", return_value={"topic_memories": ["非表示RAG記憶"], "individual_values": [], "common_values": []}), \

@@ -684,6 +684,8 @@ def _render_analysis_screen():
                 )
                 if not saved:
                     raise RuntimeError("保存の完了を確認できませんでした。")
+                from experiment_usage import record_completed_usage
+                record_completed_usage(st.session_state.user_id, 'dialogue_session', st.session_state.dlg_session_id)
             except Exception as e:
                 mark_action_failed()
                 st.session_state.dlg_save_error = f'評価結果の保存に失敗しました: 詳細は管理者にお問い合わせください。'

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import uuid
@@ -37,10 +38,13 @@ def protected_directory(directory):
     directory = Path(directory).resolve()
     directory.relative_to(BACKUP_ROOT.resolve())
     relative = directory.relative_to(ROOT).as_posix()
+    # Windowsの環境モック復元で消える空値も、Git設定を含めそのまま渡す。
+    # 設定の削除やsafe.directoryの変更で保護判定を回避しない。
+    git_env = os.environ.copy()
     ignored = subprocess.run(["git", "check-ignore", "--quiet", "--", relative + "/probe.json"],
-                             cwd=ROOT, capture_output=True)
+                             cwd=ROOT, capture_output=True, env=git_env)
     tracked = subprocess.run(["git", "ls-files", "--", "local_backups"], cwd=ROOT,
-                             capture_output=True, check=True)
+                             capture_output=True, check=True, env=git_env)
     if ignored.returncode != 0 or tracked.stdout:
         raise ValueError("バックアップ領域がGit除外済み・未追跡ではありません。")
     return directory

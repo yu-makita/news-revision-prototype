@@ -41,6 +41,13 @@ def show_mode_selection_page():
                 st.session_state.app_mode = "dialogue"
                 st.rerun()
 
+    with st.container(border=True):
+        st.markdown("### 実験モード")
+        st.write("T0からT3まで、ニュース訂正と本人らしさの評価を進めます。中断後も保存済みの続きから再開できます。")
+        if st.button("実験を開始・再開", key="open_participant_experiment", use_container_width=True):
+            st.session_state.app_mode = "experiment"
+            st.rerun()
+
     st.divider()
 
     st.caption(f"ログイン中の参加者ID：{st.session_state.user_id}")

@@ -84,3 +84,18 @@ with patch("streamlit.dataframe",return_value={"selection":{"rows":[0]}}):
         self.assertEqual(items['記憶の関連情報：元の発言'],'元の文章')
         self.assertNotIn('hidden-id',str(items))
         self.assertNotIn('hidden-secret',str(items))
+
+
+class UsageSummaryTests(unittest.TestCase):
+    def test_fixed_order_and_zero_rows(self):
+        from history_presentation import usage_summary
+        rows=usage_summary({})
+        self.assertEqual([r['項目'] for r in rows],['参加者登録・変更回数','ニュース提示回数','ニュース選択回数','ニュース意見訂正数','対話モード訂正数','価値観フィードバック数'])
+        self.assertEqual([r['件数'] for r in rows],[0]*6)
+
+    def test_maps_all_value_events_without_other_events(self):
+        from history_presentation import usage_summary
+        counts={'参加者登録':1,'ニュース提示':75,'ニュース選択':49,'意見回答・訂正':8,'対話訂正':4,
+                '価値観フィードバック':21,'価値観推定・評価':2,'追加価値観の登録':3,'共通価値観フィードバック':4,'訂正の変更履歴':99}
+        self.assertEqual([r['件数'] for r in usage_summary(counts)],[1,75,49,8,4,30])
+        self.assertEqual(usage_summary({'ニュース選択':2})[2]['件数'],2)

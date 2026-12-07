@@ -185,9 +185,20 @@ def show_admin_page():
                             st.html(details_html(record_details(style[0],naive_zone,utc)))
                         else:
                             st.caption('話し方は未設定（既定：標準的）')
+                    from experiment_results import render_usage
+                    render_usage(reader.experiment_usage(uid))
+                    if st.button('実験ニュース評価データの学習取り込み・結果を開く',key='admin_open_evaluation_import'):
+                        st.session_state.experiment_target = uid
+                        st.session_state.admin_console = False
+                        st.session_state.admin_experiment = True
+                        st.rerun()
                     st.caption('利用状況（保存済み履歴・全期間）')
                     counts = reader.history_counts(uid, naive_zone)
-                    st.dataframe([{'記録の種類':kind,'件数':count} for kind,count in counts.items()],hide_index=True,width='stretch')
+                    from history_presentation import usage_summary
+                    st.dataframe(usage_summary(counts),hide_index=True,width='stretch',
+                                 column_config={'項目':st.column_config.TextColumn(width='large'),
+                                                '件数':st.column_config.NumberColumn(format='%d',width='small')})
+                    st.caption('保存済み履歴のみを集計。プロフィール変更回数は履歴未保存のため含みません。ニュース意見訂正は回答・訂正の保存件数。価値観は評価・補足・追加登録・共通価値観への回答を含みます。')
                     render_history(reader, 'admin_individual_history', user_id=uid, start=start, end=end, naive_zone=naive_zone, utc=utc)
                     datasets = {'現在の個別価値観':'app.current_individual_values','現在の共通価値観':'app.current_common_values',
                                 '個別価値観の保存原本':'app.individual_values','共通価値観の保存原本':'app.common_values',

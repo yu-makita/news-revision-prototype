@@ -84,7 +84,7 @@ from research_data import ResearchReader
 st.session_state.update(user_id="P1", _authenticated_user_id="P1")
 r = ResearchReader(Mock())
 r._catalog = {"app.participants": {"user_id":"text"}}
-operations = [lambda:r.page("app.participants"), r.catalog, r.participants, r.dashboard, r.job_counts, r.history, lambda:r.history_counts("P1")]
+operations = [lambda:r.page("app.participants"), r.catalog, r.participants, r.dashboard, r.job_counts, r.history, lambda:r.history_counts("P1"), lambda:r.experiment_usage("P1")]
 for op in operations:
     try:
         op()
@@ -93,7 +93,7 @@ for op in operations:
 r.database.connection.assert_not_called()
 ''', default_timeout=30).run()
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.success), 7)
+        self.assertEqual(len(app.success), 8)
 
     def test_five_lazy_tabs_and_user_switch_refresh(self):
         app = AppTest.from_string('''
@@ -109,6 +109,7 @@ class Fixture(ResearchReader):
     def dashboard(self, zone='UTC'): return {"登録参加者数":2}, None
     def participants(self, search='', page=1): return [{"user_id":"P1","display_name":"一郎"},{"user_id":"P2","display_name":"二郎"}]
     def job_counts(self): return {"private.correction_jobs":{"pending":1,"succeeded":2}}
+    def experiment_usage(self, user_id): return {'news_usage':2,'dialogue_usage':3,'dialogue_corrections':1,'imported_evaluations':0,'registered_imports':0}
     def history_counts(self, user_id, naive_zone='UTC'): return {"対話訂正":1}
     def history(self, **kw):
         return {"total":1,"page":1,"pages":1,"rows":[{"event_key":"e1","user_id":kw.get("user_id") or "P1",

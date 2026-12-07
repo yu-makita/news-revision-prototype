@@ -14,10 +14,10 @@ def generate_review(
     correction_text: str,
     prediction: dict,
     speech_style_id: str | None = None,
+    opinion_candidates: dict | None = None,
 ) -> dict:
 
     correction_text = correction_text.strip()
-    selected_opinion_text = selected_opinion_text.strip()
 
     # 補足がない場合は、本人の選択した意見をそのまま使用する
     if not correction_text:
@@ -41,9 +41,12 @@ def generate_review(
 2つの内容を統合し、自然な日本語の意見文を作成してください。
 
 【ルール】
-- 本人が述べていない主張や価値観を追加しない。
+- 使用できる情報は、今回の「選択した意見」と「本人が入力した補足・訂正」だけ。
+- 本人が述べていない意見、理由、事実、価値観を追加しない。背景や具体例も補わない。
 - 補足が元の意見を修正している場合は、補足を優先する。
-- 意味を変えず、簡潔な一人称の意見文にする。
+- 本人の主張・判断・ニュアンス、否定・肯定、留保条件、確信の程度を保持する。
+- 追加するのは文をつなぐために必要な表現だけとし、口調や性格を本人らしく推測して書き換えない。
+- 2つの文章を、意味と情報を落とさず一つの自然な意見文にまとめる。
 - 意見文だけを出力する。
 """
         user_opinion = call_llm(
@@ -103,6 +106,18 @@ def generate_review(
 }}
 """
 
+    from opinion_structure import opinion_comparison
+    comparison = opinion_comparison(opinion_candidates,predicted_id,selected_opinion_id)
+    analysis_prompt += ("\n【候補本文・有効性を検証した位置比較】\n"
+        + json.dumps(comparison,ensure_ascii=False)
+        + "\nkind=axisの場合だけ主軸距離と方向を利用する。signed_deltaは本人番号−予測番号で、正は右、負は左、0は同位置。"
+        "左右の立場と両方の意見本文を参照する。距離が小さいとき表現の違いを過大評価せず、"
+        "距離が大きいときは方向性や重視する基準の違いを検討するが、数値だけで価値観の違いを断定しない。"
+        "同じ番号や距離0でも本人の補足による意味の修正は無視しない。"
+        "kind=axis_alternativeは主軸と別視点、kind=alternative_alternativeは別視点同士の本文の意味を比較する。"
+        "8〜10の番号は強弱や段階を表さない。text_only（該当なし・旧形式・フォールバック・候補不明）も含め、"
+        "axis以外では番号から数値距離を計算・推測しない。本人の意見・補足を優先し、利用可能な本文だけで分析する。")
+
     response = call_llm(
         analysis_prompt,
         json_mode=True,
@@ -120,10 +135,7 @@ def generate_review(
     except (json.JSONDecodeError, KeyError, ValueError, TypeError) as e:
         raise RuntimeError("予測のずれの分析に失敗しました。") from e
 
-    # Analyse the unstyled opinion first: wording settings cannot change the
-    # value/difference analysis prompt. Raw participant inputs remain separate.
-    from speech_style import apply_speech_style
-    user_opinion = apply_speech_style(user_opinion, speech_style_id)
+    # 互換用のspeech_style_idは文章整理に使わず、選択文や統合結果を保持する。
     return {
         "user_opinion": user_opinion,
         "difference_reason": difference_reason,

@@ -35,6 +35,8 @@ def fetch_value_rag(user_id, topic_text, top_k=5, include_corrections=True, stor
         return result
     store = store or ValueStore()
     current = effective_corrections(store, user_id)
+    from news_feedback import feedback_by_correction, with_feedback
+    feedbacks = feedback_by_correction(store,user_id)
     from postgres_storage import PostgresDatabase
     authoritative = ({r["individual_value_id"]: r for r in store.spreadsheet.current_values(user_id)}
                      if isinstance(store.spreadsheet, PostgresDatabase) else None)
@@ -47,7 +49,7 @@ def fetch_value_rag(user_id, topic_text, top_k=5, include_corrections=True, stor
                 cid = str(fields.get("correction_id", ""))
                 if str(fields.get("schema_version")) != SCHEMA_VERSION or cid in seen or not is_current_record(fields, current):
                     continue
-                root = current[cid]
+                root = with_feedback(current[cid],feedbacks)
                 final_type = correction_type(root)
                 if final_type == "unknown":
                     continue

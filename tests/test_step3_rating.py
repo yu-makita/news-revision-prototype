@@ -23,6 +23,7 @@ show_avatar_page()
 class Step3RadioTests(unittest.TestCase):
     def setUp(self):
         self.stack=ExitStack();self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch('experiment_usage.record_completed_usage'))
         self.stack.enter_context(patch('pages.avatar_page.schema_enabled',return_value=True))
         self.stack.enter_context(patch('correction_jobs.deferred_enabled',return_value=True))
         self.save=self.stack.enter_context(patch('correction_persistence.save_news_correction',return_value='saved-correction'))

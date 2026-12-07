@@ -59,6 +59,10 @@ def history_details(raw, naive_zone='UTC', utc=False):
         add('訂正の種類', {'value':'価値観・判断基準','style':'話し方・言葉遣い','content':'発言内容・知識・経験',
                         'news_opinion':'ニュース意見','unknown':'未分類'}.get(saved.get('final_type')))
         add('入力形式', {'instruction':'分身AIへの修正指示','replacement':'訂正後の発言全文'}.get(saved.get('input_kind')))
+    elif kind == '実験評価データ取り込み':
+        add('ニュースタイトル', row.get('topic'))
+        add('本人の確定回答', row.get('after_text'))
+        add('本人の判断理由', row.get('reason'))
     elif kind in ('価値観フィードバック', '追加価値観の登録', '価値観推定・評価', '共通価値観フィードバック'):
         add('ニュースタイトル・対話テーマ', row.get('topic'))
         add('推定価値観', saved.get('ai_hypothesis') or row.get('before_text'))
@@ -122,3 +126,16 @@ def record_details(raw, naive_zone='UTC', utc=False):
             if utc and dt:
                 items.append((label+'（UTC）',dt.astimezone(timezone.utc).isoformat(sep=' ',timespec='seconds')))
     return items
+
+
+def usage_summary(counts):
+    """Fixed participant summary over canonical, deduplicated saved events."""
+    groups = (
+        ('参加者登録・変更回数', ('参加者登録',)),
+        ('ニュース提示回数', ('ニュース提示',)),
+        ('ニュース選択回数', ('ニュース選択',)),
+        ('ニュース意見訂正数', ('意見回答・訂正',)),
+        ('対話モード訂正数', ('対話訂正',)),
+        ('価値観フィードバック数', ('価値観フィードバック', '価値観推定・評価', '追加価値観の登録', '共通価値観フィードバック')),
+    )
+    return [{'項目': label, '件数': sum(counts.get(kind, 0) for kind in kinds)} for label, kinds in groups]

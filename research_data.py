@@ -107,6 +107,17 @@ class ResearchReader:
         from research_history import HistoryQuery
         return HistoryQuery(self).counts(user_id, naive_zone)
 
+    # 管理者の参加者別画面に通常利用の正確な記録範囲を返す関数
+    def experiment_usage(self, user_id):
+        require_admin()
+        from psycopg.rows import dict_row
+        from experiment_usage import usage_snapshot
+        with self.read() as conn:
+            if not conn.execute("SELECT to_regclass('experiment.completed_usage') IS NOT NULL").fetchone()[0]:
+                return None
+            with conn.cursor(row_factory=dict_row) as cur:
+                return usage_snapshot(cur,user_id)
+
     def __init__(self, database=None):
         self.database = database or PostgresDatabase()
         self._catalog = None

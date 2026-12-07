@@ -13,6 +13,16 @@ from llm import call_llm
 from correction_types import (correction_type, input_kind, effective_message_text, latest_session_corrections)
 
 
+# Geminiの対話本文とは別に内部推論を含むAPI出力予算を確保する関数
+def dialogue_api_token_budget(text_tokens):
+    import llm
+    if llm.LLM_PROVIDER == 'gemini':
+        from llm.gemini_client import GEMINI_MODEL
+        if GEMINI_MODEL.removeprefix('models/') == 'gemini-3.6-flash':
+            return max(text_tokens,2048)
+    return text_tokens
+
+
 # 1発言を生成する関数
 @timed('dialogue.generate_turn')
 # 処理内容を変更せず所要時間を計測する関数
@@ -211,13 +221,22 @@ def generate_dialogue_turn(
     if evaluation_turn_instruction:
         prompt += "\n【評価対話の今回の発言役割】\n" + evaluation_turn_instruction
 
+    api_token_budget = dialogue_api_token_budget(max_output_tokens)
+    if api_token_budget != max_output_tokens:
+        prompt = prompt.replace(
+            f"今回の最大出力トークン数は {max_output_tokens} です。",
+            f"発言本文は {max_output_tokens} トークン以内を目安にしてください。")
+        prompt = prompt.replace(
+            "この上限には内部推論に使用するトークンが含まれる場合があります。",
+            "内部推論を含むAPIの総出力予算は別に確保されています。本文を長くする必要はありません。")
+
     # 6. LLMの呼び出しと所要時間の計測（要件5）
     llm_start_time = time.perf_counter()
     raw_response = call_llm(
         prompt=prompt,
         json_mode=False,
         temperature=temperature,
-        max_completion_tokens=max_output_tokens,
+        max_completion_tokens=api_token_budget,
         thinking_level="low",
     )
     if not isinstance(raw_response, str) or not raw_response.strip():

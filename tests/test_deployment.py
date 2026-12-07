@@ -113,7 +113,7 @@ st.session_state["admin_after"] = is_admin()
             app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
         self.assertFalse(app.exception)
         self.assertEqual([t.label for t in app.text_input], ["参加者ID"])
-        self.assertEqual([b.label for b in app.main.button], ["ログイン", "新規登録", "管理者モードへ"])
+        self.assertEqual([b.label for b in app.main.button], ["ログイン", "新規登録", "参加者IDをお忘れの場合", "管理者モードへ"])
         self.assertTrue(any("本人確認なし" in t.value for t in app.caption))
 
     def test_gemini_supports_dialogue_analysis_schema(self):

@@ -39,6 +39,8 @@ class ExperimentPostgresTests(unittest.TestCase):
     def tearDown(self):
         self.patch.stop()
         with local_connection() as conn:
+            conn.execute('DELETE FROM experiment.automatic_runs WHERE experiment_id=%s',(self.eid,))
+            conn.execute('DELETE FROM experiment.learning_steps WHERE experiment_id=%s',(self.eid,))
             conn.execute('DELETE FROM experiment.evaluations WHERE experiment_id=%s',(self.eid,))
             conn.execute('DELETE FROM experiment.checkpoints WHERE experiment_id=%s',(self.eid,))
             conn.execute('DELETE FROM experiment.runs WHERE experiment_id=%s',(self.eid,))
@@ -85,20 +87,22 @@ import streamlit as st
 from unittest.mock import patch
 from migration_tools.integration.runtime_tests import local_connection
 from postgres_storage import PostgresDatabase
-from experiment_store import ExperimentStore
+from experiment_evaluation import EvaluationExperimentStore
 from pages.experiment_page import show_experiment_page
 st.session_state._admin_authenticated=True
-store=ExperimentStore(PostgresDatabase(local_connection))
-with patch('pages.experiment_page.ExperimentStore',return_value=store):
+store=EvaluationExperimentStore(PostgresDatabase(local_connection))
+with patch('pages.experiment_page.ExperimentStore',return_value=store), patch('experiment_evaluation.EvaluationExperimentStore',return_value=store):
     show_experiment_page()
 '''
         app=AppTest.from_string(script,default_timeout=30).run()
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
-        self.assertEqual(len(app.tabs),4)
-        self.assertTrue(any('予測理由' in text.value for text in app.markdown))
-        self.assertTrue(app.json)  # Saved real JSONB payload incl. UUID/timestamps renders.
-        self.assertEqual(len(app.get('download_button')),3)
+        self.assertEqual(len(app.tabs),2)
+        next(w for w in app.selectbox if w.label=='結果を確認する実験').select(self.eid).run()
+        self.assertFalse(app.error)
+        self.assertTrue(app.table)  # Existing full evaluation payload remains readable.
+        self.assertTrue(any('予測理由' in str(t.value) for t in app.table))
+        self.assertEqual(len(app.get('download_button')),2)
 
     def test_actual_read_only_sql_and_all_normal_writes_rejected(self):
         from pinecone_client import save_memory,update_memory,delete_memory

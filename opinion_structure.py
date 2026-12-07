@@ -87,3 +87,28 @@ def opinion_location(data, opinion_id):
         number = int(opinion_id)
         return {"kind": "axis" if number <= 7 else "alternative", "position": number if number <= 7 else None}
     return {"kind": "independent", "position": None}
+
+
+# 候補の主軸が有効な場合だけ予測から本人回答への方向と距離を計算する関数
+def opinion_comparison(data, predicted_id, selected_id):
+    data = data if isinstance(data,dict) else {}
+    predicted_id, selected_id = str(predicted_id), str(selected_id)
+    try:
+        options = opinion_options(data)
+    except (ValueError,TypeError,KeyError,AttributeError):
+        options = {}
+    result = {'kind':'text_only','predicted_id':predicted_id,'selected_id':selected_id,
+              'opinions':options,'absolute_distance':None,'signed_delta':None,'direction':None}
+    if not uses_axis(data) or predicted_id not in options or selected_id not in options:
+        return result
+    predicted, selected = int(predicted_id), int(selected_id)
+    result.update(left_label=data['left_label'],right_label=data['right_label'],
+                  predicted_kind='axis' if predicted<=7 else 'alternative',
+                  selected_kind='axis' if selected<=7 else 'alternative')
+    if predicted<=7 and selected<=7:
+        delta = selected-predicted
+        result.update(kind='axis',absolute_distance=abs(delta),signed_delta=delta,
+                      direction='right' if delta>0 else 'left' if delta<0 else 'same')
+    else:
+        result['kind']='alternative_alternative' if predicted>=8 and selected>=8 else 'axis_alternative'
+    return result

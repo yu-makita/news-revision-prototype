@@ -813,6 +813,8 @@ def show_avatar_page():
                                     mark_action_failed()
                                     raise RuntimeError(f'Google Sheetsは保存済みですが、Pineconeへの保存に失敗しました：詳細は管理者にお問い合わせください。') from e
 
+                        from experiment_usage import record_completed_usage
+                        record_completed_usage(st.session_state.user_id, 'news_answer', st.session_state.current_session_id, news_id)
                         st.session_state.opinion_response["feedback_saved"] = True
                         st.session_state.value_review_completed_key = correction_id
                         st.session_state.pop("news_save_payload", None)
@@ -987,6 +989,7 @@ def show_avatar_page():
                             selected_opinion_text=selected_opinion_text,
                             correction_text=correction_text,
                             prediction=st.session_state.opinion_prediction,
+                            opinion_candidates=opinion_candidates,
                             speech_style_id=get_speech_style(current_user_id)["preset_id"],
                         )
 

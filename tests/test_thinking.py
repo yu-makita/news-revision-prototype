@@ -80,7 +80,12 @@ class ThinkingTests(TestCase):
         with patch.object(generator, "call_llm", llm.call_llm), patch.object(llm, "LLM_PROVIDER", "gemini"), patch.object(llm, "_provider_call", client.call_llm), patch.object(client, "GEMINI_MODEL", "gemini-3.6-flash"), patch.object(client.os, "getenv", return_value="test"), patch.object(client.genai, "Client", return_value=sdk), patch("performance_metrics.emit") as emit:
             result = generator.generate_dialogue_turn("P1", persona, {"text": "導入の判断"}, messages, corrections)
         sdk.models.generate_content.assert_called_once()
+        config = sdk.models.generate_content.call_args.kwargs['config']
+        self.assertEqual(config.max_output_tokens,2048)
+        self.assertEqual(config.thinking_config.thinking_level.value.lower(),'low')
         prompt = sdk.models.generate_content.call_args.kwargs["contents"]
+        self.assertIn('発言本文は 300 トークン以内',prompt)
+        self.assertIn('100〜150文字',prompt)
         for text in ("本人が提供した経験と知識", "本人の判断基準", "本人の価値観", "相手の直前の発言", "過去の話し方訂正", "今回の本人の口調", "50"):
             self.assertIn(text, prompt)
         self.assertNotIn("相手専用の口調", prompt)
@@ -88,3 +93,15 @@ class ThinkingTests(TestCase):
         self.assertEqual(set(result), {"content", "llm_elapsed", "total_elapsed"})
         event = next(c.args[0] for c in emit.call_args_list if c.args[0]["operation"] == "dialogue.generate_turn")
         self.assertEqual(event["api_counts"], {"gemini_llm": 1})
+
+    # Gemini対話だけに推論予算を追加し他プロバイダと大きな指定上限を維持する関数
+    def test_dialogue_thinking_reserve_is_scoped(self):
+        import llm
+        from llm import gemini_client
+        from dialogue_generator import dialogue_api_token_budget
+        for provider in ('groq','ollama','gemini'):
+            for model in ('gemini-3.6-flash','models/gemini-3.6-flash','other-model'):
+                with patch.object(llm,'LLM_PROVIDER',provider),patch.object(gemini_client,'GEMINI_MODEL',model):
+                    expected=2048 if provider=='gemini' and model.removeprefix('models/')=='gemini-3.6-flash' else 300
+                    self.assertEqual(dialogue_api_token_budget(300),expected)
+                    self.assertEqual(dialogue_api_token_budget(4096),4096)

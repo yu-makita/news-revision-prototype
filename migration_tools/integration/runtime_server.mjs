@@ -31,7 +31,9 @@ async function main() {
   if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('path');
   const recoveryMode = ['recovery', 'recovery_without_limit'].includes(process.argv[3]);
   const legacyRecoveryLimit = process.argv[3] === 'recovery';
-  const experimentMode = process.argv[3] === 'experiment';
+  const evaluationMode = process.argv[3] === 'experiment_evaluation';
+  const automaticMode = process.argv[3] === 'experiment_auto';
+  const experimentMode = process.argv[3] === 'experiment' || automaticMode || evaluationMode;
   const jobsMode = process.argv[3] === 'jobs' || experimentMode;
   const vectorMode = process.argv[3] === 'vector' || jobsMode;
   if (vectorMode) {
@@ -62,12 +64,17 @@ async function main() {
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/005_participant_credentials.sql'), 'utf8'));
   await db.exec(await fs.readFile(path.join(root, 'migration_tools/006_basic_profiles.sql'), 'utf8'));
   if (experimentMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/007_experiment_evaluations.sql'), 'utf8'));
+  if (experimentMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/009_experiment_automatic_progress.sql'), 'utf8'));
+  if (experimentMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/010_experiment_evaluation_only.sql'), 'utf8'));
+  if (experimentMode) await db.exec(await fs.readFile(path.join(root, 'migration_tools/011_completed_mode_usage.sql'), 'utf8'));
   if (legacyRecoveryLimit) await db.exec(await fs.readFile(path.join(root, 'migration_tools/008_participant_id_recovery.sql'), 'utf8'));
   server = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 55437, inspect: false, debug: false, maxConnections: 4 });
   await server.start();
   step = 'python_runtime_tests';
   const testModule = process.argv[3] === 'news_performance' ? 'migration_tools.integration.news_performance_tests'
     : recoveryMode ? 'migration_tools.integration.recovery_tests'
+    : evaluationMode ? 'migration_tools.integration.experiment_evaluation_tests'
+    : automaticMode ? 'migration_tools.integration.experiment_auto_tests'
     : experimentMode ? 'migration_tools.integration.experiment_tests'
     : process.argv[3] === 'history' ? 'migration_tools.integration.history_tests'
     : process.argv[3] === 'profile' ? 'migration_tools.integration.profile_tests'
